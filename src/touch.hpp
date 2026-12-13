@@ -1,0 +1,40 @@
+// On-screen twin-stick controls for touch screens (Android, or desktop with --touch).
+// Left side of the screen: a floating move stick. Right side: a floating aim stick that fires while pushed.
+#pragma once
+#include "game.hpp"
+
+struct TouchPt {
+    int id;
+    Vector2 p;  // in the game's 1280x720 coordinates
+};
+
+struct TouchControls {
+    struct Btn {
+        Vector2 c;
+        float r;
+        const char *label;
+        int id = -1;          // finger holding it, -1 if none
+        bool pressed = false; // true only on the frame it was touched
+    };
+    static constexpr float R = 80;  // stick throw radius
+    Btn dash{{VW - 110.f, VH - 310.f}, 60, "DASH"};
+    Btn over{{VW - 110.f, VH - 450.f}, 46, "OVER"};
+    Btn bomb{{110.f, VH - 310.f}, 52, "BOMB"};
+    Btn pause{{318.f, 56.f}, 28, ""};
+    int moveId = -1, aimId = -1;
+    Vector2 moveO{0, 0}, moveC{0, 0}, aimO{0, 0}, aimC{0, 0}, lastAim{0, -1};
+
+    void reset();
+    void update(const std::vector<TouchPt> &pts);  // once per frame, with every finger currently down
+    Input input() const;
+    void draw(const Game &g) const;
+};
+
+// Current fingers from the OS, mapped from window pixels into game coordinates.
+std::vector<TouchPt> readTouches(float scale, Vector2 offs);
+
+// Turns the test bot's intent into finger positions, so autotest exercises the real touch path.
+struct BotFingers {
+    bool moving = false, aiming = false;
+    std::vector<TouchPt> make(const Input &in, const TouchControls &tc);
+};

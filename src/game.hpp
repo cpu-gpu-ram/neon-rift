@@ -1,0 +1,167 @@
+// Game state, entities, rules and rendering of the world and HUD.
+#pragma once
+#include "common.hpp"
+#include "gfx.hpp"
+
+// -------------------------------------------------------------- entities ---
+enum EType { E_ROCK, E_SEEKER, E_WEAVER, E_GUNNER, E_SPLITTER, E_MINI, E_WELL };
+
+struct Enemy {
+    int id = 0, type = 0, size = 0, pts = 0;
+    Vector2 p{0, 0}, v{0, 0};
+    float r = 10, hp = 1, maxhp = 1, ang = 0, spin = 0, t = 0, spawn = 0.9f, shoot = 2, flash = 0;
+    float shape[10] = {};
+    Color col = C_WHITE;
+    bool dead = false;
+};
+struct Bullet { Vector2 p, v; float life, dmg, r; int pierce, bounce, homing, lastHit; bool over; };
+struct EBullet { Vector2 p, v; float r, life; Color c; };
+struct Particle { Vector2 p, v; float life, max, size; Color c; };
+struct Shard { Vector2 p, v; float life; };
+struct Pickup { Vector2 p, v; int kind; float life, t; };
+struct Popup { Vector2 p; std::string s; float life, max, size; Color c; };
+struct Ring { Vector2 p; float r0, r1, life, max, w; Color c; };
+struct Ghost { Vector2 p; float ang, life; };
+
+struct Boss {
+    bool active = false, dying = false, summoned = false;
+    Vector2 p{VW / 2.f, -140};
+    float t = 0, ang = 0, coreHp = 1, coreMax = 1, segHp[6] = {}, segMax = 1, segFlash[6] = {}, flash = 0;
+    int tier = 0, pattern = 0;
+    float patT = 0, fireT = 0, spiralA = 0, dieT = 0, enter = 0, boomT = 0;
+    Vector2 segPos(int i) const { return p + dirv(ang + i * PI / 3) * 92; }
+    int segsAlive() const { int n = 0; for (float h : segHp) n += h > 0; return n; }
+    bool coreOpen() const { return segsAlive() <= 3; }
+};
+
+struct Player {
+    Vector2 p{VW / 2.f, VH / 2.f}, v{0, 0};
+    float ang = -PI / 2, fireT = 0, dashT = 0, dashCD = 0, invuln = 2, respawn = 0;
+    int lives = 3, bombs = 2, wlevel = 1, shield = 0;
+    bool alive = true;
+};
+
+enum Upg { U_RATE, U_DMG, U_PIERCE, U_SPEED, U_DASH, U_MAGNET, U_HOMING, U_RICOCHET, U_LIFE, U_BOMB, U_SHIELD, U_OVER, U_COUNT };
+struct UpgInfo { const char *name, *desc; int maxLv; Color col; };
+static const UpgInfo UPG[U_COUNT] = {
+    {"Overclock", "Fire 18% faster", 5, C_YELLOW},
+    {"Hot rounds", "+50% bullet damage", 5, C_ORANGE},
+    {"Railcore", "Shots pierce one more enemy", 3, C_CYAN},
+    {"Thrusters", "Move 12% faster", 3, C_GREEN},
+    {"Phase coil", "Dash recharges 30% sooner", 3, C_BLUE},
+    {"Magnet", "Pull shards from further away", 3, C_PURPLE},
+    {"Seeker rounds", "Shots curve toward enemies", 3, C_PINK},
+    {"Ricochet", "Shots bounce off the walls", 2, C_CYAN},
+    {"Spare hull", "+1 life", 9, C_GREEN},
+    {"Bomb bay", "+2 bombs now", 3, C_ORANGE},
+    {"Aegis", "Start every wave with a shield", 1, C_CYAN},
+    {"Overdrive+", "Overdrive charges 50% faster", 2, C_GOLD},
+};
+
+struct Stats { float fireMul = 1, dmg = 1, speedMul = 1, dashCD = 1.1f, magnet = 110, overGain = 1; int pierce = 0, homing = 0, bounce = 0, waveShield = 0; };
+
+struct Input { Vector2 move{0, 0}, aim{1, 0}; bool fire = false, dash = false, bomb = false, over = false; };
+
+enum State { S_TITLE, S_PLAY, S_UPGRADE, S_OVER };
+
+// ------------------------------------------------------------------ game ---
+struct Game {
+    State state = S_TITLE;
+    bool paused = false, god = false, touchUI = false;
+    float overScreenT = 0;  // time on the game-over screen, so a stray tap can't skip it
+    float t = 0, playTime = 0;
+    long long score = 0;
+    int mult = 1, combo = 0, maxMult = 1, kills = 0, wave = 0, budget = 0, nextId = 1;
+    long long shotsFired = 0, shotsHit = 0;
+    float comboT = 0, spawnT = 0, betweenT = 0, bossPending = 0, banner = 0, freezeT = 0, timeScale = 1;
+    float shake = 0, aberr = 0, flash = 0, over = 0, overT = 0, gameOverT = -1, overHint = 0;
+    bool waveActive = false, upgradeNext = false;
+    std::string bannerText, bannerSub;
+    Player pl;
+    Stats st;
+    int upgLv[U_COUNT] = {};
+    int cards[3] = {0, 1, 2}, cardSel = 0;
+    float upgT = 0;
+    int rank = -1;
+    Boss boss;
+    Grid grid;
+    std::vector<Enemy> enemies, spawnQ;
+    std::vector<Bullet> bullets;
+    std::vector<EBullet> ebullets;
+    std::vector<Particle> parts;
+    std::vector<Shard> shards;
+    std::vector<Pickup> pickups;
+    std::vector<Popup> popups;
+    std::vector<Ring> rings;
+    std::vector<Ghost> ghosts;
+    std::vector<std::pair<long long, int>> scores;
+    std::string scorePath;
+    Vector2 mouse{VW / 2.f, VH / 2.f};
+    float titleT = 0;
+
+    // ---------------------------------------------------------- scores
+    void loadScores();
+    int submitScore(long long s, int w);
+    long long best() const;
+
+    // ---------------------------------------------------------- effects
+    void addP(Vector2 p, Vector2 v, Color c, float life, float size);
+    void explode(Vector2 p, Color c, int n, float spd, float life);
+    void ring(Vector2 p, float r0, float r1, float life, Color c, float w);
+    void popup(Vector2 p, const std::string &s, Color c, float size = 22, float life = 0.9f);
+    void bigBanner(const std::string &s, const std::string &sub, float dur = 2.2f);
+
+    // ---------------------------------------------------------- lifecycle
+    void clearWorld();
+    void newGame(int startWave = 1);
+    void startWave();
+    Vector2 farPoint(float minD);
+    Enemy makeEnemy(int type, Vector2 p, float spawnDelay, int size = 3);
+    int activeEnemies() const;
+    void spawnGroup();
+    void director(float dt);
+
+    // ---------------------------------------------------------- upgrades
+    void openUpgrade();
+    void applyUpgrade(int u);
+
+    // ---------------------------------------------------------- boss
+    void startBoss();
+    void fireE(Vector2 p, Vector2 v, float r, Color c);
+    void updateBoss(float dt);
+    // returns true if the bullet was consumed
+    bool bulletVsBoss(Bullet &bu);
+
+    // ---------------------------------------------------------- combat
+    void hitPlayer();
+    void respawnPlayer();
+    void dropPickup(Vector2 p, float bonus);
+    void killEnemy(Enemy &e);
+    void damageEnemy(Enemy &e, float dmg, Vector2 dir);
+    void useBomb();
+    void firePlayer(Vector2 aim);
+    void collectPickup(Pickup &k);
+
+    // ---------------------------------------------------------- update
+    void updateFx(float dt);
+    void updatePlayer(float dt, const Input &in);
+    void updateEnemies(float dt);
+    void updateBullets(float dt);
+    void collide();
+    void updateLoot(float dt);
+    void update(float dt, const Input &in);
+
+    // ---------------------------------------------------------- draw
+    void drawEnemy(const Enemy &e);
+    void drawBoss();
+    void drawWorld();
+    void drawShipIcon(Vector2 c, Color col);
+    void drawHUD();
+    void drawCrosshair();
+    void dim(float a);
+    void drawTitle();
+    Rectangle cardRect(int i);
+    void drawUpgrade();
+    void drawOver();
+    void drawPause();
+};

@@ -1,0 +1,9 @@
+# build output
+/build/
+/neon_rift
+/android/build/
+*.idsig
+
+# local data and test output
+neon_rift_scores*.txt
+/shots/
