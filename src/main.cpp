@@ -24,6 +24,8 @@ struct Options {
     std::string shots, iconDir;
     unsigned seed = 0;
     int diff = -1;  // --diff: overrides the saved difficulty (0-based here)
+    int ship = -1;  // --ship: fly this ship (0-3), locked or not
+    bool daily = false;  // --daily: test runs are Daily Rifts
 };
 
 static Options parseArgs(int argc, char **argv) {
@@ -44,9 +46,11 @@ static Options parseArgs(int argc, char **argv) {
         else if (a == "--seed" && more) o.seed = (unsigned)atoi(argv[++i]);
         else if (a == "--diff" && more) o.diff = std::max(1, std::min(5, atoi(argv[++i]))) - 1;
         else if (a == "--make-icons" && more) o.iconDir = argv[++i];
+        else if (a == "--ship" && more) o.ship = std::max(0, std::min(3, atoi(argv[++i])));
+        else if (a == "--daily") o.daily = true;
         else if (a == "--help" || a == "-h") {
             printf("neon_rift [--touch] [--windowed] [--size WxH] [--autotest SECONDS] [--god] [--wave N] [--shots DIR] [--seed N] [--diff 1-5]\n"
-                   "          [--bench] [--make-icons DIR]\n");
+                   "          [--ship 0-3] [--daily] [--bench] [--make-icons DIR]\n");
             exit(0);
         }
     }
@@ -97,6 +101,8 @@ static RunRecord runRecord(const Game &g, bool quit) {
     r.bosses = g.bossKills;
     r.quit = quit;
     r.diff = g.diff;
+    r.mode = g.daily ? 1 : 0;
+    r.ship = g.ship;
     return r;
 }
 
@@ -111,6 +117,9 @@ int main(int argc, char **argv) {
     unsigned flags = 0;
     if (desktop) flags |= FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT;
     if (!test) flags |= FLAG_VSYNC_HINT;
+    // NR_HIDDEN_WINDOW=1: tests on a machine whose screen is locked. X11 never reports a new window as visible
+    // behind a lock screen, and GLFW waits for that forever; a hidden window skips the wait.
+    if (test && getenv("NR_HIDDEN_WINDOW")) flags |= FLAG_WINDOW_HIDDEN;
     SetConfigFlags(flags);
     SetTraceLogLevel(LOG_WARNING);
     if (isAndroid()) InitWindow(0, 0, "Neon Rift");  // 0,0 = the whole screen
@@ -186,6 +195,9 @@ int main(int argc, char **argv) {
     if (!g.touchUI) HideCursor();
     g.scorePath = dataDir() + "neon_rift_scores" + suffix + ".txt";
     g.loadScores();
+    g.prof.path = dataDir() + "neon_rift_profile" + suffix + ".txt";
+    g.prof.load();
+    g.forceShip = opt.ship;
     BotFingers fingers;
     Menu menu;
     Bench bench;
@@ -327,11 +339,14 @@ int main(int argc, char **argv) {
                             {0.8f, SC_MAIN, 0, "menu_main.png"},      {1.2f, SC_SETTINGS, 0, "menu_settings.png"},
                             {1.6f, SC_HISTORY, 0, "menu_history.png"}, {2.0f, SC_HELP, 0, "menu_help_controls.png"},
                             {2.4f, SC_HELP, 1, "menu_help_enemies.png"}, {2.8f, SC_HELP, 2, "menu_help_bosses.png"},
-                            {3.2f, SC_HELP, 3, "menu_help_scoring.png"}, {3.6f, SC_BENCH, 0, "menu_bench.png"}};
-                        if (menuStep < 8 && titleT >= seq[menuStep].at - 0.35f && menu.screen != seq[menuStep].sc) menu.go(seq[menuStep].sc);
-                        if (menuStep < 8) menu.helpTab = seq[menuStep].tab;
-                        if (titleT > 4.0f) { menu.go(SC_MAIN); g.newGame(opt.startWave); tc.reset(); }
-                    } else if (titleT > 1.0f) { g.newGame(opt.startWave); tc.reset(); }
+                            {3.2f, SC_HELP, 3, "menu_help_scoring.png"}, {3.6f, SC_BENCH, 0, "menu_bench.png"},
+                            {4.0f, SC_HANGAR, 0, "menu_hangar_ships.png"}, {4.4f, SC_HANGAR, 1, "menu_hangar_medals.png"},
+                            {4.8f, SC_DAILY, 0, "menu_daily.png"}};
+                        const int steps = (int)(sizeof seq / sizeof seq[0]);
+                        if (menuStep < steps && titleT >= seq[menuStep].at - 0.35f && menu.screen != seq[menuStep].sc) menu.go(seq[menuStep].sc);
+                        if (menuStep < steps) menu.helpTab = menu.hangarTab = seq[menuStep].tab;
+                        if (titleT > 5.2f) { menu.go(SC_MAIN); g.newGame(opt.startWave, opt.daily); tc.reset(); }
+                    } else if (titleT > 1.0f) { g.newGame(opt.startWave, opt.daily); tc.reset(); }
                 }
             } break;
             case S_PLAY: {
@@ -426,8 +441,14 @@ int main(int argc, char **argv) {
                 g.overScreenT += rdt;
             } break;
         }
-        // a run just ended: add it to the history
-        if (stateBefore == S_PLAY && g.state == S_OVER && !test && !bench.running) hist.add(runRecord(g, false));
+        // a run just ended: add it to the history; a Daily Rift also goes on the day's record
+        if (stateBefore == S_PLAY && g.state == S_OVER && !bench.running) {
+            if (g.daily) {
+                g.dailyBest = g.prof.recordDay(g.rules.date, g.score, g.wave);
+                g.medal(M_DAILY);
+            }
+            if (!test) hist.add(runRecord(g, false));
+        }
         // the key that opened a menu must not also press something on it
         if (g.state != stateBefore || g.paused != pausedBefore) {
             ui = UIInput{};
@@ -476,7 +497,8 @@ int main(int argc, char **argv) {
                 g.clearWorld();
                 menu.go(SC_MAIN);
                 break;
-            case MA_RETRY: g.newGame(1); tc.reset(); break;
+            case MA_RETRY: g.newGame(1, g.daily); tc.reset(); break;
+            case MA_DAILY: g.newGame(1, true); tc.reset(); break;
             case MA_BENCH_START: startBench(); break;
             case MA_SETTINGS_CLOSED: set.save(); break;
             default: break;
@@ -554,12 +576,15 @@ int main(int argc, char **argv) {
             }
             wasAlive = g.pl.alive || g.state != S_PLAY;
             if (!opt.shots.empty()) {
-                if (g.state == S_TITLE && menuStep < 8) {
-                    static const float at[8] = {0.8f, 1.2f, 1.6f, 2.0f, 2.4f, 2.8f, 3.2f, 3.6f};
-                    static const char *names[8] = {"menu_main.png", "menu_settings.png", "menu_history.png", "menu_help_controls.png",
-                                                   "menu_help_enemies.png", "menu_help_bosses.png", "menu_help_scoring.png", "menu_bench.png"};
+                if (g.state == S_TITLE && menuStep < 11) {
+                    static const float at[11] = {0.8f, 1.2f, 1.6f, 2.0f, 2.4f, 2.8f, 3.2f, 3.6f, 4.0f, 4.4f, 4.8f};
+                    static const char *names[11] = {"menu_main.png", "menu_settings.png", "menu_history.png", "menu_help_controls.png",
+                                                    "menu_help_enemies.png", "menu_help_bosses.png", "menu_help_scoring.png", "menu_bench.png",
+                                                    "menu_hangar_ships.png", "menu_hangar_medals.png", "menu_daily.png"};
                     if (titleT >= at[menuStep]) { shot(names[menuStep]); menuStep++; }
                 }
+                static bool medalShot = false;
+                if (g.state == S_PLAY && !medalShot && !g.medalQ.empty() && g.medalT > 1.0f) { shot("medal_toast.png"); medalShot = true; }
                 if (g.state == S_PLAY && !g.paused && simT >= nextShot && simT > 3) {
                     shot("play_" + std::to_string((int)simT) + "s_wave" + std::to_string(g.wave) + ".png");
                     nextShot = simT + shotEvery;
@@ -574,7 +599,7 @@ int main(int argc, char **argv) {
                 if (g.state == S_UPGRADE && !upgradeShot && g.upgT > 0.8f) { shot("upgrade.png"); upgradeShot = true; }
                 if (g.state == S_OVER && !overShot && g.overScreenT > 1.2f) { shot("gameover.png"); overShot = true; }
             }
-            if (g.state == S_OVER && (opt.shots.empty() || overShot || g.overScreenT > 1.5f)) { games++; g.newGame(1); tc.reset(); }
+            if (g.state == S_OVER && (opt.shots.empty() || overShot || g.overScreenT > 1.5f)) { games++; g.newGame(1, opt.daily); tc.reset(); }
             if (g.state != S_TITLE) simT += rdt;
             if (simT >= opt.autotest || nanFail) quit = true;
         }

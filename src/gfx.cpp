@@ -71,7 +71,8 @@ void neonCircle(Vector2 c, float r, Color col, float w) {
 // One shader body, two dialects: GLSL 330 on desktop, GLSL ES 1.00 on Android (OpenGL ES 2).
 static std::string shaderSrc(const char *body) {
     const char *head = isAndroid()
-        ? "#version 100\nprecision mediump float;\n#define VARYING varying\n#define TEX texture2D\n#define FRAG gl_FragColor\n"
+        ? "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+          "#define VARYING varying\n#define TEX texture2D\n#define FRAG gl_FragColor\n"
         : "#version 330\n#define VARYING in\n#define TEX texture\nout vec4 finalColor;\n#define FRAG finalColor\n";
     return std::string(head) + "VARYING vec2 fragTexCoord;\nVARYING vec4 fragColor;\nuniform sampler2D texture0;\n" + body;
 }

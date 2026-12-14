@@ -8,7 +8,7 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 
 ## Download
 
-**Android:** [`android/release/NeonRift-1.2.0.apk`](android/release/NeonRift-1.2.0.apk), also attached to the [latest release](../../releases/latest).
+**Android:** [`android/release/NeonRift-1.3.0.apk`](android/release/NeonRift-1.3.0.apk), also attached to the [latest release](../../releases/latest).
 
 - Android 7.0 or newer, on arm64, armv7 or x86_64.
 - Fully offline: the app requests **no permissions**, so it can't use the network.
@@ -18,6 +18,9 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 
 ## Features
 
+- **Four ships** in the hangar. VECTOR is the all-rounder. LANCE fires narrow, piercing, heavy shots and tears bosses apart. NOVA fans out two extra bullets at every power level. WRAITH dashes twice as often and cuts through what it dashes into, but has one life fewer. Each new ship is unlocked by a medal.
+- **Fifteen medals** to chase: reach wave 20, hold a x10 multiplier, clear a wave without a hit, wipe 30 bullets with one bomb, beat all four bosses, and more. A card pops up when you earn one.
+- **The Daily Rift.** A run with two rules that change every day and are the same for everyone, such as GLASS CANNON, SWARM, RICOCHET or LAST LIFE. It keeps today's best, your recent days and how many days in a row you've played.
 - **Five difficulty levels** (Settings, modelled on DOOM Eternal's): JUST HERE FOR THE GLOW, BURN ME BRIGHT (normal), ULTRA-NEON, OVERLOAD, and ULTRA-OVERLOAD, which gives you one life and no extra lives, so one death ends the run. Harder levels mean faster, more aggressive enemies, more of them, fewer lives and a bigger score multiplier (x0.5 up to x3).
 - **Seven enemy types.** Splitting rocks, homing seekers, weavers that dodge your shots, gunners that charge and fire bursts, splitters that burst into minis, and gravity wells that bend you, your bullets and the background grid.
 - **The Warden.** A boss every 5 waves. It has six armour plates and a shielded core that opens once three plates are destroyed. It cycles through four attack patterns (spiral, rings, aimed volleys, summons), enrages below 40% health, and returns tougher each time.
@@ -25,12 +28,13 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 - **Scoring.** A combo multiplier goes up to x20. Collectable shards fill the overdrive meter. Pickups give weapon levels 1 to 5, shields, bombs and extra lives.
 - **Effects.** Bloom, chromatic aberration on big hits, a spring-mass grid that ripples, screen shake, hit-stop and slow motion.
 - **Sound.** Synthesised sound effects, plus a looping synth track whose layers mix in by game state.
-- **High scores.** The top 5 are saved on the device.
+- **High scores.** The top 5 are saved on the device, plus your Daily Rift results and medals.
 
 | Desktop | Android |
 |---|---|
 | ![Title](docs/images/desktop-title.png) | ![Android title](docs/images/android-title.png) |
 | ![Upgrade cards](docs/images/desktop-upgrade.png) | ![Android gameplay](docs/images/android-play.png) |
+| ![Hangar](docs/images/desktop-hangar.png) | ![Daily Rift](docs/images/desktop-daily.png) |
 
 ## Controls
 
@@ -68,7 +72,9 @@ You need the Android SDK (`platforms;android-35`, build-tools) and NDK under `~/
 make test
 ```
 
-A bot plays the real game at a fixed 60 Hz timestep, once with keyboard input and once through the touch controls. It checks every entity for invalid positions, saves screenshots and prints a report. The exit code is 0 on pass and 2 on fail. Options: `--autotest SECONDS [--god] [--touch] [--wave N] [--shots DIR] [--seed N] [--diff 1-5]`.
+A bot plays the real game at a fixed 60 Hz timestep, once with keyboard input and once through the touch controls. It checks every entity for invalid positions, saves screenshots and prints a report. The exit code is 0 on pass and 2 on fail. Options: `--autotest SECONDS [--god] [--touch] [--wave N] [--shots DIR] [--seed N] [--diff 1-5] [--ship 0-3] [--daily]`.
+`--ship` flies a ship even if it is still locked, and `--daily` makes the bot's runs Daily Rifts. On a machine whose screen is
+locked, set `NR_HIDDEN_WINDOW=1`: X11 never shows a new window behind a lock screen, and the test would wait for it.
 
 Test results and every bug found so far are in [docs/BUG_REPORT.md](docs/BUG_REPORT.md).
 
@@ -77,7 +83,9 @@ Test results and every bug found so far are in [docs/BUG_REPORT.md](docs/BUG_REP
 ```
 src/
   main.cpp        entry point, platform loop, input, autotest harness, icon renderer
+  menu.hpp/.cpp   every menu screen: title, hangar, daily rift, settings, history, help, benchmark
   game.hpp/.cpp   game state, enemies, boss, upgrades, rules, world + HUD drawing
+  meta.hpp/.cpp   ships, medals, Daily Rift rules, and the saved profile
   gfx.hpp/.cpp    text, neon drawing, ripple grid, bloom post-processing (GLSL 330 / GLSL ES 100)
   audio.hpp/.cpp  synthesised sound effects and the layered music loop
   touch.hpp/.cpp  on-screen twin-stick controls

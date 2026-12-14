@@ -66,6 +66,8 @@ void History::load() {
             r.quit = q != 0;
             int d;
             if (ss >> d) r.diff = std::max(0, std::min(4, d));
+            if (ss >> d) r.mode = d == 1 ? 1 : 0;
+            if (ss >> d) r.ship = std::max(0, std::min(3, d));
             runs.push_back(r);
         }
     }
@@ -80,12 +82,12 @@ void History::add(const RunRecord &r) {
         std::ofstream f(path);
         for (auto &x : runs)
             f << x.when << " " << x.score << " " << x.wave << " " << x.kills << " " << x.seconds << " " << x.maxMult << " "
-              << x.accuracy << " " << x.bosses << " " << x.quit << " " << x.diff << "\n";
+              << x.accuracy << " " << x.bosses << " " << x.quit << " " << x.diff << " " << x.mode << " " << x.ship << "\n";
         return;
     }
     std::ofstream f(path, std::ios::app);
     f << r.when << " " << r.score << " " << r.wave << " " << r.kills << " " << r.seconds << " " << r.maxMult << " " << r.accuracy
-      << " " << r.bosses << " " << r.quit << " " << r.diff << "\n";
+      << " " << r.bosses << " " << r.quit << " " << r.diff << " " << r.mode << " " << r.ship << "\n";
 }
 
 // ----------------------------------------------------------------- benchmark

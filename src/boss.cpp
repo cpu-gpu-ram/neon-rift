@@ -99,6 +99,11 @@ void Game::killBoss() {
     Boss &b = boss;
     b.active = false;
     bossKills++;
+    prof.bossesBeaten |= 1u << b.kind;
+    prof.save();
+    if (b.kind == B_WARDEN) medal(M_WARDEN);
+    if (!daily && diff >= 2) medal(M_HARD_BOSS);
+    if (prof.bossesBeaten == (1u << B_COUNT) - 1) medal(M_ALL_BOSSES);
     Color col = BOSSES[b.kind].col;
     explode(b.p, col, 300, 900, 1.6f);
     explode(b.p, C_CYAN, 200, 700, 1.4f);

@@ -2,6 +2,7 @@
 #pragma once
 #include "common.hpp"
 #include "gfx.hpp"
+#include "meta.hpp"
 
 // -------------------------------------------------------------- entities ---
 enum EType { E_ROCK, E_SEEKER, E_WEAVER, E_GUNNER, E_SPLITTER, E_MINI, E_WELL };
@@ -13,6 +14,7 @@ struct Enemy {
     float shape[10] = {};
     Color col = C_WHITE;
     bool dead = false;
+    int dashHit = 0;  // WRAITH: the dash that last cut this enemy, so one dash hits it once
 };
 struct Bullet { Vector2 p, v; float life, dmg, r; int pierce, bounce, homing, lastHit; bool over; };
 struct EBullet { Vector2 p, v; float r, life; Color c; };
@@ -80,6 +82,7 @@ struct Player {
     Vector2 p{VW / 2.f, VH / 2.f}, v{0, 0};
     float ang = -PI / 2, fireT = 0, dashT = 0, dashCD = 0, invuln = 2, respawn = 0;
     int lives = 3, bombs = 2, wlevel = 1, shield = 0;
+    int dashN = 0;  // dashes so far this run
     bool alive = true;
 };
 
@@ -115,7 +118,7 @@ struct Game {
     int diff = DIFF_DEFAULT;      // difficulty of the run in progress
     int wantDiff = DIFF_DEFAULT;
     int godHits = 0;              // test only: hits god mode absorbed  // difficulty the next run starts with (from Settings)
-    const DiffInfo &D() const { return DIFFS[diff]; }
+    const DiffInfo &D() const { return daily ? dailyDiff : DIFFS[diff]; }
     long long pts(long long p) const { return (long long)llroundf((float)p * D().scoreMul); }
     long long score = 0;
     int mult = 1, combo = 0, maxMult = 1, kills = 0, wave = 0, budget = 0, nextId = 1;
@@ -146,6 +149,22 @@ struct Game {
     Vector2 mouse{VW / 2.f, VH / 2.f};
     float titleT = 0;
 
+    // ---------------------------------------------------------- ships, medals, daily rift (meta.hpp)
+    Profile prof;               // saved between runs: medals, the chosen ship, daily bests
+    int ship = SH_VECTOR;       // ship of the run in progress
+    int forceShip = -1;         // test: fly this ship even if it is locked
+    float shotDmg = 1;          // ship and daily-rule damage factor on top of st.dmg
+    bool daily = false;         // this run is the Daily Rift
+    bool dailyBest = false;     // the run that just ended beat today's best
+    DailyRules rules;
+    DiffInfo dailyDiff{};       // the normal difficulty with the day's rules applied
+    int overUses = 0, hitsThisWave = 0;
+    std::vector<int> medalQ;    // medals waiting for their toast
+    float medalT = 0;
+    std::vector<int> runMedals; // medals earned this run, for the game-over screen
+    void medal(int m);
+    void drawMedalToast();
+
     // ---------------------------------------------------------- scores
     void loadScores();
     int submitScore(long long s, int w);
@@ -160,7 +179,7 @@ struct Game {
 
     // ---------------------------------------------------------- lifecycle
     void clearWorld();
-    void newGame(int startWave = 1);
+    void newGame(int startWave = 1, bool dailyRun = false);
     void startWave();
     Vector2 farPoint(float minD);
     Enemy makeEnemy(int type, Vector2 p, float spawnDelay, int size = 3);

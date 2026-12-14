@@ -60,13 +60,44 @@ void Game::clearWorld() {
     pickups.clear(); popups.clear(); ghosts.clear(); boss = Boss();
 }
 
-void Game::newGame(int startWave) {
+void Game::newGame(int startWave, bool dailyRun) {
     clearWorld();
     parts.clear(); rings.clear();
-    diff = std::max(0, std::min(DIFF_COUNT - 1, wantDiff));
+    daily = dailyRun;
+    diff = daily ? DIFF_DEFAULT : std::max(0, std::min(DIFF_COUNT - 1, wantDiff));
+    ship = forceShip >= 0 ? forceShip % SH_COUNT : prof.shipOpen(prof.ship) ? prof.ship : SH_VECTOR;
+    if (daily) {  // the normal difficulty, bent by the day's two rules; the same first waves for everyone
+        rules = dailyRules(todayKey());
+        dailyDiff = DIFFS[DIFF_DEFAULT];
+        dailyDiff.name = "DAILY RIFT";
+        dailyDiff.col = C_GOLD;
+        if (rules.has(MU_GLASS)) dailyDiff.bulletSpd *= 1.25f;
+        if (rules.has(MU_SWARM)) { dailyDiff.budget *= 1.5f; dailyDiff.scoreMul *= 1.25f; }
+        if (rules.has(MU_FRAGILE)) { dailyDiff.lives = 1; dailyDiff.extraLives = false; dailyDiff.scoreMul *= 2; }
+        if (rules.has(MU_HYPER)) { dailyDiff.enemyTime *= 1.2f; dailyDiff.bulletSpd *= 1.1f; dailyDiff.scoreMul *= 1.5f; }
+        rng.seed(dailySeed(rules.date));
+    }
     pl = Player();
     pl.lives = D().lives;
     st = Stats();
+    shotDmg = 1;
+    switch (ship) {
+        case SH_LANCE: shotDmg = 1.3f; st.fireMul = 1.5f; st.pierce = 1; break;  // tuned on bot runs: still the boss killer
+        case SH_NOVA: shotDmg = 0.85f; st.speedMul = 0.96f; break;
+        case SH_WRAITH: st.dashCD = 0.55f; st.speedMul = 1.06f; pl.lives = std::max(1, pl.lives - 1); break;
+        default: break;
+    }
+    if (daily) {
+        if (rules.has(MU_GLASS)) shotDmg *= 2;
+        if (rules.has(MU_RICOCHET)) st.bounce += 2;
+        if (rules.has(MU_ARSENAL)) pl.wlevel = 3;
+        if (rules.has(MU_OVERFLOW)) st.overGain *= 2;
+        if (rules.has(MU_HYPER)) st.speedMul *= 1.1f;
+        if (rules.has(MU_MAGNET)) st.magnet *= 4;
+        if (rules.has(MU_BOMBS)) pl.bombs = 5;
+    }
+    overUses = 0; hitsThisWave = 0; dailyBest = false;
+    runMedals.clear(); medalQ.clear(); medalT = 0;
     for (int &l : upgLv) l = 0;
     score = 0; mult = 1; combo = 0; maxMult = 1; kills = 0; shotsFired = shotsHit = 0; bossKills = 0;
     comboT = 0; freezeT = 0; timeScale = 1; shake = 0; aberr = 0; flash = 0; over = 0; overT = 0;
@@ -82,6 +113,10 @@ void Game::newGame(int startWave) {
 void Game::startWave() {
     wave++;
     waveActive = true;
+    hitsThisWave = 0;
+    if (wave >= 5) medal(M_WAVE5);
+    if (wave >= 10) medal(M_WAVE10);
+    if (wave >= 20) medal(M_WAVE20);
     bool bossWave = wave % 5 == 0;
     budget = bossWave ? 0 : (int)lroundf((7 + wave * 4) * D().budget);
     spawnT = 0.8f;
@@ -192,6 +227,8 @@ void Game::director(float dt) {
         long long bonus = pts(250LL * wave);
         score += bonus;
         bigBanner("WAVE " + std::to_string(wave) + " CLEAR", "+" + std::to_string(bonus), 1.8f);
+        medal(M_FIRST_WAVE);
+        if (wave >= 3 && hitsThisWave == 0) medal(M_CLEAN);
         betweenT = 2.0f;
         upgradeNext = (wave % 5 == 0 || wave % 5 == 2);
         snd.select.play(0.6f);
@@ -244,6 +281,7 @@ void Game::fireE(Vector2 p, Vector2 v, float r, Color c) {
 void Game::hitPlayer() {
     if (!pl.alive || pl.invuln > 0 || pl.dashT > 0 || gameOverT >= 0) return;
     if (god) { godHits++; pl.invuln = D().respawnInv; return; }  // count it, then the same grace a respawn would give
+    hitsThisWave++;
     if (pl.shield > 0) {
         pl.shield = 0;
         pl.invuln = 1.2f;
@@ -298,6 +336,8 @@ void Game::killEnemy(Enemy &e) {
     comboT = 2.6f;
     mult = std::min(20, 1 + combo / 5);
     maxMult = std::max(maxMult, mult);
+    if (mult >= 10) medal(M_MULT10);
+    if (kills >= 300) medal(M_KILLS300);
     long long p = pts((long long)e.pts * mult);
     score += p;
     if (e.pts >= 80 || mult > 1) popup(e.p, "+" + std::to_string(p), mult >= 5 ? C_YELLOW : C_WHITE, 18 + std::min(14, mult));
@@ -345,6 +385,7 @@ void Game::damageEnemy(Enemy &e, float dmg, Vector2 dir) {
 void Game::useBomb() {
     if (pl.bombs <= 0 || !pl.alive) return;
     pl.bombs--;
+    if (ebullets.size() >= 30) medal(M_BOMB30);
     for (auto &b : ebullets) addP(b.p, V(frand(-60, 60), frand(-60, 60)), b.c, 0.4f, 2);
     ebullets.clear();
     for (auto &e : enemies) if (!e.dead && e.spawn <= 0) damageEnemy(e, 30, norm(e.p - pl.p));
@@ -358,17 +399,23 @@ void Game::useBomb() {
 void Game::firePlayer(Vector2 aim) {
     static const std::vector<std::vector<float>> PAT = {
         {0}, {-4, 4}, {-9, 0, 9}, {-13, -4.5f, 4.5f, 13}, {-16, -8, 0, 8, 16}};
-    const auto &angs = PAT[clampf(pl.wlevel, 1, 5) - 1];
+    static const std::vector<std::vector<float>> LANCE = {  // tight: every shot lands on one target
+        {0}, {-1.5f, 1.5f}, {-3, 0, 3}, {-4.5f, -1.5f, 1.5f, 4.5f}, {-6, -3, 0, 3, 6}};
+    static const std::vector<std::vector<float>> NOVA = {  // two more bullets than the others, fanned wide
+        {-8, 0, 8}, {-14, -5, 5, 14}, {-20, -10, 0, 10, 20}, {-24, -14.5f, -5, 5, 14.5f, 24}, {-28, -19, -9.5f, 0, 9.5f, 19, 28}};
+    const auto &table = ship == SH_LANCE ? LANCE : ship == SH_NOVA ? NOVA : PAT;
+    const auto &angs = table[clampf(pl.wlevel, 1, 5) - 1];
     float base = angOf(aim);
     bool od = overT > 0;
+    float spd = ship == SH_LANCE ? 1150.f : 980.f;
     for (float a : angs) {
         Vector2 d = dirv(base + a * DEG2RAD);
         Bullet b;
         b.p = pl.p + d * 20;
-        b.v = d * 980 + pl.v * 0.25f;
+        b.v = d * spd + pl.v * 0.25f;
         b.life = 1.0f;
-        b.dmg = st.dmg;
-        b.r = 5;
+        b.dmg = st.dmg * shotDmg;
+        b.r = ship == SH_LANCE ? 6 : 5;
         b.pierce = st.pierce + (od ? 2 : 0);
         b.bounce = st.bounce;
         b.homing = st.homing;
@@ -391,6 +438,7 @@ void Game::collectPickup(Pickup &k) {
         case 0:
             if (pl.wlevel >= 5) { score += pts(1000); label = "MAX POWER +" + std::to_string(pts(1000)); }
             else pl.wlevel++;
+            if (pl.wlevel >= 5) medal(M_POWER5);
             break;
         case 1: pl.shield = 1; break;
         case 2: pl.bombs = std::min(6, pl.bombs + 1); break;
@@ -434,7 +482,14 @@ void Game::updatePlayer(float dt, const Input &in) {
     if (pl.dashT > 0) {
         pl.dashT -= dt;
         ghosts.push_back({pl.p, pl.ang, 0.25f});
-        addP(pl.p, V(frand(-60, 60), frand(-60, 60)), C_CYAN, 0.3f, 2);
+        addP(pl.p, V(frand(-60, 60), frand(-60, 60)), SHIPS[ship].col, 0.3f, 2);
+        if (ship == SH_WRAITH)  // the phase blade: hits each enemy it passes through once per dash
+            for (auto &e : enemies)  // a split spawns into spawnQ, so this loop stays valid
+                if (!e.dead && e.spawn <= 0 && e.type != E_WELL && e.dashHit != pl.dashN && dist(e.p, pl.p) < e.r + 20) {
+                    e.dashHit = pl.dashN;
+                    damageEnemy(e, 5.f * st.dmg, norm(pl.v));
+                    ring(e.p, 4, 40, 0.25f, C_GREEN, 2);
+                }
         // a gravity well that travels with the ship: the grid is drawn in along the whole dash path
         grid.impulse(pl.p, -700 * dt * 60, 170);
         if (pl.dashT <= 0) {  // landing: a light ripple outward
@@ -450,6 +505,7 @@ void Game::updatePlayer(float dt, const Input &in) {
             Vector2 d = len2(mv) > 0.01f ? norm(mv) : dirv(pl.ang);
             pl.v = d * 1150;
             pl.dashT = 0.17f;
+            pl.dashN++;
             pl.dashCD = st.dashCD;
             snd.dash.play(0.8f);
             grid.impulse(pl.p, -500, 160);
@@ -467,6 +523,7 @@ void Game::updatePlayer(float dt, const Input &in) {
     if (in.bomb) useBomb();
     if (in.over && over >= 1 && overT <= 0) {
         overT = 7; over = 0;
+        if (++overUses >= 3) medal(M_OVER3);
         bigBanner("OVERDRIVE", "", 1.2f);
         ring(pl.p, 10, 700, 0.7f, C_GOLD, 6);
         grid.impulse(pl.p, 1500, 600);
@@ -665,6 +722,12 @@ void Game::updateLoot(float dt) {
 
 void Game::update(float dt, const Input &in) {
     playTime += dt;
+    if (score >= 100000) medal(M_SCORE100K);
+    if (!medalQ.empty()) {
+        if (medalT == 0) snd.power.play(0.7f, 1.5f);
+        medalT += dt;
+        if (medalT > 3.6f) { medalQ.erase(medalQ.begin()); medalT = 0; }
+    }
     if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 0; mult = 1; } }
     director(dt);
     updatePlayer(dt, in);
@@ -678,7 +741,7 @@ void Game::update(float dt, const Input &in) {
     if (gameOverT >= 0) {
         gameOverT -= dt;
         if (gameOverT < 0) {
-            rank = submitScore(score, wave);
+            rank = daily ? -1 : submitScore(score, wave);  // the daily has its own best, in the profile
             state = S_OVER;
             overScreenT = 0;
             gameOverT = -1;
@@ -779,10 +842,11 @@ void Game::drawWorld() {
     }
     EndBlendMode();
 
-    for (auto &g : ghosts) neonShape(g.p, SHIP, 4, g.ang, 1, fadeC(C_CYAN, g.life * 2), 2);
+    const ShipInfo &si = SHIPS[ship];
+    for (auto &g : ghosts) neonShape(g.p, si.shape, si.n, g.ang, 1, fadeC(si.col, g.life * 2), 2);
     if (state != S_TITLE && pl.alive && !(pl.invuln > 0 && pl.dashT <= 0 && fmodf(t * 12, 1.f) < 0.4f)) {
-        Color c = overT > 0 ? C_GOLD : C_CYAN;
-        neonShape(pl.p, SHIP, 4, pl.ang, 1, c, 2.8f);
+        Color c = overT > 0 ? C_GOLD : si.col;
+        neonShape(pl.p, si.shape, si.n, pl.ang, 1, c, 2.8f);
         DrawCircleV(pl.p, 3, C_WHITE);
         if (pl.shield > 0) neonShape(pl.p, HEX, 6, t * 2, 30 + sinf(t * 6) * 2, fadeC(C_CYAN, 0.8f), 2);
     }
@@ -812,7 +876,34 @@ void Game::drawWorld() {
     }
 }
 
-void Game::drawShipIcon(Vector2 c, Color col) { neonShape(c, SHIP, 4, -PI / 2, 0.6f, col, 2); }
+void Game::drawShipIcon(Vector2 c, Color col) { neonShape(c, SHIPS[ship].shape, SHIPS[ship].n, -PI / 2, 0.6f, col, 2); }
+
+// ---------------------------------------------------------------- medals
+void Game::medal(int m) {
+    if (prof.has(m)) return;
+    prof.medals |= 1u << m;
+    prof.save();
+    medalQ.push_back(m);
+    runMedals.push_back(m);
+}
+
+// A card under the top of the screen for each new medal, one after another.
+void Game::drawMedalToast() {
+    if (medalQ.empty()) return;
+    int m = medalQ.front();
+    float a = clampf(std::min(medalT, 3.6f - medalT) / 0.25f, 0, 1);
+    int opens = -1;
+    for (int s = 0; s < SH_COUNT; s++) if (SHIPS[s].unlockMedal == m) opens = s;
+    // top left, under the score: the wave and boss banners own the centre
+    float w = 400, h = opens >= 0 ? 106 : 80, x = 34 - (1 - a) * 30, y = 146;
+    DrawRectangleRec({x, y, w, h}, fadeC({10, 8, 24, 255}, 0.88f * a));
+    DrawRectangleLinesEx({x, y, w, h}, 2, fadeC(C_GOLD, a));
+    neonShape(V(x + 44, y + 40), HEX, 6, t, 18, fadeC(C_GOLD, a), 2);
+    text("MEDAL", x + 84, y + 12, 15, fadeC(C_GOLD, 0.8f * a));
+    text(MEDALS[m].name, x + 84, y + 30, 26, fadeC(C_WHITE, a));
+    text(MEDALS[m].desc, x + 84, y + 58, 16, fadeC(C_WHITE, 0.6f * a));
+    if (opens >= 0) text(std::string("New ship in the hangar: ") + SHIPS[opens].name, x + 84, y + 80, 17, fadeC(SHIPS[opens].col, a));
+}
 
 void Game::drawHUD() {
     text(std::to_string(score), 40, 30, 44, C_WHITE);
@@ -822,7 +913,7 @@ void Game::drawHUD() {
     text("Best " + std::to_string(best()), 42, 112, 18, fadeC(C_WHITE, 0.55f));
 
     text("WAVE " + std::to_string(std::max(1, wave)), AR - 18, 30, 30, C_PINK, 2);
-    for (int i = 0; i < pl.lives; i++) drawShipIcon(V(AR - 30 - i * 26.f, 82), C_CYAN);
+    for (int i = 0; i < pl.lives; i++) drawShipIcon(V(AR - 30 - i * 26.f, 82), SHIPS[ship].col);
     for (int i = 0; i < pl.bombs; i++) {
         Vector2 c = V(AR - 30 - i * 24.f, 112);
         neonCircle(c, 8, C_ORANGE, 2);
@@ -830,6 +921,7 @@ void Game::drawHUD() {
     }
 
     text(D().name, AR - 18, 128, 15, fadeC(D().col, 0.85f), 2);
+    drawMedalToast();
 
     text("POWER", 42, AB - 52, 16, fadeC(C_WHITE, 0.6f));
     for (int i = 0; i < 5; i++) {

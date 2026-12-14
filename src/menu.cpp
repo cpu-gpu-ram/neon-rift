@@ -5,7 +5,7 @@
 
 #include "audio.hpp"
 
-static const char *VERSION = "1.2.0";
+static const char *VERSION = "1.3.0";
 
 // =================================================================== widgets
 void UI::begin(const UIInput &i, float time) {
@@ -186,6 +186,8 @@ MenuAct Menu::title(Game &g, Settings &s, const History &h, const BenchLog &bl, 
         case SC_HISTORY: g.dim(0.55f); return historyScreen(g, h);
         case SC_HELP: g.dim(0.6f); return helpScreen(g);
         case SC_BENCH: g.dim(0.55f); return benchScreen(g, bl, bench);
+        case SC_HANGAR: g.dim(0.6f); return hangarScreen(g);
+        case SC_DAILY: g.dim(0.6f); return dailyScreen(g);
         default: return mainScreen(g, h, canQuit);
     }
 }
@@ -199,13 +201,15 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
     text("twin-stick neon arena survival", VW / 2.f, 188, 24, C_CYAN, 1);
 
     MenuAct act = MA_NONE;
-    Rectangle b = {VW / 2.f - 180, 240, 360, 56};
-    auto row = [&](const char *label, Color c) {
-        bool hit = ui.button(b, label, c, 26);
-        b.y += 66;
+    Rectangle b = {VW / 2.f - 180, 226, 360, 48};
+    auto row = [&](const std::string &label, Color c) {
+        bool hit = ui.button(b, label, c, 24);
+        b.y += 56;
         return hit;
     };
     if (row("PLAY", C_YELLOW)) act = MA_PLAY;
+    if (row("DAILY RIFT", C_GOLD)) go(SC_DAILY);
+    if (row(std::string("HANGAR: ") + SHIPS[g.prof.ship].name, SHIPS[g.prof.ship].col)) go(SC_HANGAR);
     if (row("HOW TO PLAY", C_CYAN)) go(SC_HELP);
     if (row("SETTINGS", C_CYAN)) go(SC_SETTINGS);
     if (row("HISTORY", C_CYAN)) go(SC_HISTORY);
@@ -223,6 +227,7 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
     statRow(lx + 24, pw - 48, 420, "Runs", std::to_string(L.runs));
     statRow(lx + 24, pw - 48, 454, "Bosses defeated", std::to_string(L.bosses));
     statRow(lx + 24, pw - 48, 488, "Time played", clockTime((int)L.seconds));
+    statRow(lx + 24, pw - 48, 522, "Medals", std::to_string(g.prof.medalCount()) + " / " + std::to_string(M_COUNT));
 
     panel({rx, 240, pw, 316}, C_PINK);
     text("HIGH SCORES", rx + 24, 258, 22, C_PINK);
@@ -233,8 +238,131 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
         text(withCommas(g.scores[i].first), rx + 60, y, 22, C_WHITE);
         text("wave " + std::to_string(g.scores[i].second), rx + pw - 24, y + 2, 18, fadeC(C_CYAN, 0.8f), 2);
     }
-    text(std::string("v") + VERSION + "   fully offline", VW / 2.f, VH - 46, 16, fadeC(C_WHITE, 0.35f), 1);
+    text(std::string("v") + VERSION + "   fully offline", VW / 2.f, VH - 36, 16, fadeC(C_WHITE, 0.35f), 1);
     if (ui.in.back) act = canQuit ? MA_NONE : MA_QUIT;  // Android: Back on the main menu leaves the app
+    return act;
+}
+
+// Left-aligned text broken into lines that fit maxW.
+static void wrapText(const std::string &s, float x, float y, float size, float maxW, Color c, float lineH) {
+    std::string line, word;
+    auto width = [&](const std::string &t) { return MeasureTextEx(gFont, t.c_str(), size, size * 0.04f).x; };
+    auto flush = [&]() { if (!line.empty()) { text(line, x, y, size, c); y += lineH; line.clear(); } };
+    for (size_t i = 0; i <= s.size(); i++) {
+        if (i == s.size() || s[i] == ' ') {
+            std::string next = line.empty() ? word : line + " " + word;
+            if (!line.empty() && width(next) > maxW) { flush(); line = word; }
+            else line = next;
+            word.clear();
+        } else word += s[i];
+    }
+    flush();
+}
+
+// ------------------------------------------------------------------- hangar
+// Ships (pick one; locked ones say which medal opens them) and the medal board.
+MenuAct Menu::hangarScreen(Game &g) {
+    heading("HANGAR", 30);
+    static const char *tabs[] = {"SHIPS", "MEDALS"};
+    float tw = 220, tx = VW / 2.f - tw - 5;
+    for (int i = 0; i < 2; i++) {
+        Rectangle r = {tx + i * (tw + 10), 100, tw, 46};
+        if (ui.button(r, tabs[i], i == hangarTab ? C_YELLOW : C_CYAN, 20)) hangarTab = i;
+        if (i == hangarTab) DrawRectangleRec({r.x + 10, r.y + r.height - 4, r.width - 20, 3}, C_YELLOW);
+    }
+    if (hangarTab == 0) {
+        float gap = 16, cw = std::min(290.f, (VW - 80 - gap * 3) / 4.f), ch = 468, y = 160;
+        float x0 = VW / 2.f - (cw * 4 + gap * 3) / 2;
+        static const char *bars[4] = {"Power", "Spread", "Speed", "Dash"};
+        for (int s = 0; s < SH_COUNT; s++) {
+            const ShipInfo &si = SHIPS[s];
+            bool open = g.prof.shipOpen(s), sel = g.prof.ship == s;
+            float x = x0 + s * (cw + gap);
+            Color dim = fadeC(C_WHITE, 0.28f);
+            panel({x, y, cw, ch}, open ? si.col : C_CYAN);
+            if (sel) DrawRectangleLinesEx({x, y, cw, ch}, 2.5f, si.col);
+            float tilt = sel ? sinf(g.t * 2.2f) * 0.12f : 0;
+            neonShape(V(x + cw / 2, y + 84), si.shape, si.n, -PI / 2 + tilt, 2.5f, open ? si.col : dim, 3);
+            text(si.name, x + cw / 2, y + 140, 30, open ? si.col : fadeC(C_WHITE, 0.45f), 1);
+            text(si.role, x + cw / 2, y + 176, 18, fadeC(C_WHITE, open ? 0.7f : 0.4f), 1);
+            wrapText(si.desc, x + 18, y + 208, 16, cw - 36, fadeC(C_WHITE, open ? 0.78f : 0.4f), 21);
+            for (int k = 0; k < 4; k++) {
+                float by = y + 284 + k * 23;
+                text(bars[k], x + 18, by, 15, fadeC(C_WHITE, 0.55f));
+                for (int j = 0; j < 5; j++) {
+                    Rectangle q = {x + 92 + j * 19.f, by + 3, 14, 10};
+                    if (j < si.bars[k]) DrawRectangleRec(q, open ? si.col : dim);
+                    else DrawRectangleLinesEx(q, 1, fadeC(C_WHITE, 0.22f));
+                }
+            }
+            Rectangle br = {x + 18, y + ch - 60, cw - 36, 44};
+            if (open) {
+                if (ui.button(br, sel ? "SELECTED" : "SELECT", sel ? si.col : C_CYAN, 20) && !sel) {
+                    g.prof.ship = s;
+                    g.prof.save();
+                    snd.select.play(0.8f);
+                }
+            } else {
+                text(std::string("Medal: ") + MEDALS[si.unlockMedal].name, x + cw / 2, y + ch - 88, 16, C_GOLD, 1);
+                ui.button(br, "LOCKED", fadeC(C_WHITE, 0.4f), 20, false);
+            }
+        }
+    } else {
+        text(std::to_string(g.prof.medalCount()) + " of " + std::to_string(M_COUNT) + " medals", VW / 2.f, 160, 22, C_GOLD, 1);
+        float gap = 14, cw = std::min(400.f, (VW - 80 - gap * 2) / 3.f), ch = 72, x0 = VW / 2.f - (cw * 3 + gap * 2) / 2, y0 = 194;
+        for (int m = 0; m < M_COUNT; m++) {
+            float x = x0 + (m % 3) * (cw + gap), y = y0 + (m / 3) * (ch + 8);
+            bool got = g.prof.has(m);
+            panel({x, y, cw, ch}, got ? C_GOLD : C_CYAN);
+            neonShape(V(x + 34, y + ch / 2), HEX, 6, got ? g.t * 0.8f : 0, 16, got ? C_GOLD : fadeC(C_WHITE, 0.2f), 2);
+            text(MEDALS[m].name, x + 62, y + 12, 20, got ? C_WHITE : fadeC(C_WHITE, 0.45f));
+            text(MEDALS[m].desc, x + 62, y + 41, 14, fadeC(C_WHITE, got ? 0.65f : 0.38f));
+            for (int s = 0; s < SH_COUNT; s++)
+                if (SHIPS[s].unlockMedal == m) text(SHIPS[s].name, x + cw - 12, y + 13, 15, fadeC(SHIPS[s].col, got ? 1.f : 0.5f), 2);
+        }
+    }
+    if (ui.button({VW / 2.f - 140, VH - 74.f, 280, 52}, "BACK", C_CYAN) || ui.in.back) go(SC_MAIN);
+    return MA_NONE;
+}
+
+// --------------------------------------------------------------- daily rift
+MenuAct Menu::dailyScreen(Game &g) {
+    int today = todayKey();
+    DailyRules r = dailyRules(today);
+    heading("DAILY RIFT", 36);
+    text(dateLabel(today) + "   -   new rules every day, the same for everyone", VW / 2.f, 110, 22, C_GOLD, 1);
+    float cw = std::min(520.f, VW / 2.f - 70), y = 156, ch = 150;
+    for (int i = 0; i < 2; i++) {
+        float x = i == 0 ? VW / 2.f - cw - 15 : VW / 2.f + 15;
+        const MutInfo &m = MUTS[r.mut[i]];
+        panel({x, y, cw, ch}, m.col);
+        text("RULE " + std::to_string(i + 1), x + 24, y + 16, 16, fadeC(m.col, 0.8f));
+        text(m.name, x + 24, y + 38, 34, m.col);
+        wrapText(m.desc, x + 24, y + 86, 20, cw - 48, fadeC(C_WHITE, 0.85f), 26);
+    }
+    const Profile::Day *d = g.prof.day(today);
+    float iy = y + ch + 28;
+    text(d ? "Today's best   " + withCommas(d->score) + "   (wave " + std::to_string(d->wave) + ")" : "No run yet today", VW / 2.f, iy, 28,
+         d ? C_WHITE : fadeC(C_WHITE, 0.6f), 1);
+    int st = g.prof.streak(today);
+    if (st > 1) text(std::to_string(st) + " days in a row", VW / 2.f, iy + 40, 20, C_GOLD, 1);
+    text(std::string("Normal difficulty. You fly ") + SHIPS[g.prof.ship].name + ": change ships in the hangar.", VW / 2.f, iy + 74, 18,
+         fadeC(C_WHITE, 0.55f), 1);
+    // the last few days, newest first
+    float ly = iy + 116;
+    int shown = 0;
+    for (int i = (int)g.prof.days.size() - 1; i >= 0 && shown < 4; i--) {
+        const auto &e = g.prof.days[i];
+        if (e.date == today) continue;
+        text(dateLabel(e.date), VW / 2.f - 170, ly, 18, fadeC(C_WHITE, 0.5f));
+        text(withCommas(e.score), VW / 2.f + 70, ly, 18, fadeC(C_WHITE, 0.8f), 2);
+        text("wave " + std::to_string(e.wave), VW / 2.f + 170, ly, 18, fadeC(C_CYAN, 0.7f), 2);
+        ly += 26;
+        shown++;
+    }
+    MenuAct act = MA_NONE;
+    if (ui.button({VW / 2.f - 300, VH - 92.f, 280, 56}, "START", C_GOLD)) act = MA_DAILY;
+    if (ui.button({VW / 2.f + 20, VH - 92.f, 280, 56}, "BACK", C_CYAN) || ui.in.back) go(SC_MAIN);
     return act;
 }
 
@@ -340,9 +468,9 @@ MenuAct Menu::historyScreen(Game &, const History &h) {
         const RunRecord &r = h.runs[idx];
         float ry = 222 + i * 37.f;
         if (i % 2 == 0) DrawRectangleRec({tx + 12, ry - 5, tw - 24, 34}, fadeC(C_WHITE, 0.04f));
-        DrawRectangleRec({tx + 12, ry - 5, 4, 34}, DIFFS[r.diff].col);  // difficulty strip
+        DrawRectangleRec({tx + 12, ry - 5, 4, 34}, r.mode == 1 ? C_GOLD : DIFFS[r.diff].col);  // difficulty strip
         Color c = r.score == best && best > 0 ? C_YELLOW : C_WHITE;
-        text(shortDate(r.when) + (r.quit ? "  (quit)" : ""), cDate, ry, 19, fadeC(C_WHITE, 0.7f));
+        text(shortDate(r.when) + (r.mode == 1 ? "  daily" : "") + (r.quit ? "  (quit)" : ""), cDate, ry, 19, fadeC(C_WHITE, 0.7f));
         text(withCommas(r.score), cScore, ry, 19, c, 2);
         text(std::to_string(r.wave), cWave, ry, 19, C_CYAN, 2);
         text(std::to_string(r.kills), cKills, ry, 19, C_WHITE, 2);
@@ -354,7 +482,7 @@ MenuAct Menu::historyScreen(Game &, const History &h) {
     if (ui.button({VW / 2.f - 440, by, 240, 56}, "< NEWER", C_CYAN, 22, histPage > 0)) histPage--;
     if (ui.button({VW / 2.f - 120, by, 240, 56}, "BACK", C_CYAN)) { go(SC_MAIN); return act; }
     if (ui.button({VW / 2.f + 200, by, 240, 56}, "OLDER >", C_CYAN, 22, histPage < pages - 1)) histPage++;
-    text("Left strip colour = difficulty", tx + 24, 148, 18, fadeC(C_WHITE, 0.5f));
+    text("Left strip colour = difficulty, gold = Daily Rift", tx + 24, 148, 18, fadeC(C_WHITE, 0.5f));
     text("page " + std::to_string(histPage + 1) + " of " + std::to_string(pages), tx + tw - 24, 148, 18, fadeC(C_WHITE, 0.5f), 2);
     if (ui.in.back) go(SC_MAIN);
     return act;
@@ -458,8 +586,10 @@ MenuAct Menu::helpScreen(Game &g) {
                   {"B pickup", "One more bomb"},
                   {"+ pickup", "Extra life"},
                   {"Upgrades", "Pick one of three cards after waves 2, 5, 7, 10 and so on"},
-                  {"Bosses", "Every 5th wave. Worth 5,000 points or more."}},
-                 40);
+                  {"Bosses", "Every 5th wave. Worth 5,000 points or more."},
+                  {"Medals", "15 goals to chase. Some open new ships in the hangar."},
+                  {"Daily Rift", "Two new rules every day, the same for everyone."}},
+                 34);
             break;
     }
     MenuAct act = MA_NONE;
@@ -633,7 +763,11 @@ MenuAct Menu::over(Game &g) {
     g.dim(0.62f);
     text("GAME OVER", VW / 2.f, 50, 92, C_PINK, 1);
     text(withCommas(g.score), VW / 2.f, 158, 64, C_WHITE, 1);
-    if (g.rank == 0) text("NEW HIGH SCORE", VW / 2.f, 232, 28, fmodf(g.t * 3, 1.f) < 0.5f ? C_YELLOW : C_GOLD, 1);
+    if (g.daily) {
+        const Profile::Day *d = g.prof.day(g.rules.date);
+        if (g.dailyBest) text("NEW BEST TODAY  -  DAILY RIFT " + dateLabel(g.rules.date), VW / 2.f, 232, 26, fmodf(g.t * 3, 1.f) < 0.5f ? C_GOLD : C_YELLOW, 1);
+        else text("DAILY RIFT " + dateLabel(g.rules.date) + "  -  today's best " + withCommas(d ? d->score : 0), VW / 2.f, 232, 24, C_GOLD, 1);
+    } else if (g.rank == 0) text("NEW HIGH SCORE", VW / 2.f, 232, 28, fmodf(g.t * 3, 1.f) < 0.5f ? C_YELLOW : C_GOLD, 1);
     else if (g.rank > 0) text("#" + std::to_string(g.rank + 1) + " on the board", VW / 2.f, 232, 24, C_YELLOW, 1);
     float acc = g.shotsFired ? 100.f * std::min(1.f, g.shotsHit / (float)(g.shotsFired * std::max(1, g.pl.wlevel))) : 0;
     std::pair<std::string, std::string> stats[] = {{"Wave reached", std::to_string(g.wave)},
@@ -647,10 +781,15 @@ MenuAct Menu::over(Game &g) {
         text(stats[i].first, VW / 2.f - 20, 280 + i * 31.f, 22, fadeC(C_WHITE, 0.6f), 2);
         text(stats[i].second, VW / 2.f + 20, 280 + i * 31.f, 22, i == 6 ? g.D().col : C_CYAN);
     }
+    if (!g.runMedals.empty()) {
+        std::string names;
+        for (int m : g.runMedals) names += (names.empty() ? "" : ",  ") + std::string(MEDALS[m].name);
+        text((g.runMedals.size() == 1 ? "New medal:  " : "New medals:  ") + names, VW / 2.f, 506, 20, C_GOLD, 1);
+    }
     bool ready = g.overScreenT > 1.0f;  // a stray tap from the fight can't skip this screen
     MenuAct act = MA_NONE;
-    if (ui.button({VW / 2.f - 300, 510, 280, 58}, "PLAY AGAIN", C_YELLOW, 26, ready)) act = MA_RETRY;
-    if (ui.button({VW / 2.f + 20, 510, 280, 58}, "MAIN MENU", C_CYAN, 26, ready)) act = MA_TO_TITLE;
+    if (ui.button({VW / 2.f - 300, 546, 280, 58}, g.daily ? "DAILY AGAIN" : "PLAY AGAIN", C_YELLOW, 26, ready)) act = MA_RETRY;
+    if (ui.button({VW / 2.f + 20, 546, 280, 58}, "MAIN MENU", C_CYAN, 26, ready)) act = MA_TO_TITLE;
     if (ready && ui.in.back) act = MA_TO_TITLE;
     return act;
 }

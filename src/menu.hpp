@@ -35,8 +35,8 @@ struct UI {
     void frame(Rectangle r, Color c, bool hl);
 };
 
-enum Screen { SC_NONE, SC_MAIN, SC_SETTINGS, SC_HISTORY, SC_HELP, SC_BENCH };
-enum MenuAct { MA_NONE, MA_PLAY, MA_QUIT, MA_RESUME, MA_TO_TITLE, MA_RETRY, MA_BENCH_START, MA_SETTINGS_CLOSED };
+enum Screen { SC_NONE, SC_MAIN, SC_SETTINGS, SC_HISTORY, SC_HELP, SC_BENCH, SC_HANGAR, SC_DAILY };
+enum MenuAct { MA_NONE, MA_PLAY, MA_QUIT, MA_RESUME, MA_TO_TITLE, MA_RETRY, MA_BENCH_START, MA_SETTINGS_CLOSED, MA_DAILY };
 
 // The benchmark: a fixed, repeatable heavy fight, simulated at exactly 60 steps per second of game time
 // however fast the device draws, so every run does the same work. Real frame times are measured.
@@ -57,7 +57,7 @@ struct Menu {
     UI ui;
     Screen screen = SC_MAIN;    // which menu screen shows while the game is on the title
     Screen pauseSub = SC_NONE;  // settings or help opened from the pause menu
-    int helpTab = 0, histPage = 0;
+    int helpTab = 0, histPage = 0, hangarTab = 0;
     std::vector<Enemy> samples;  // enemies drawn on the help screen
 
     void go(Screen s) { screen = s; ui.reset(); histPage = 0; }
@@ -73,6 +73,8 @@ struct Menu {
     MenuAct historyScreen(Game &g, const History &h);
     MenuAct helpScreen(Game &g);
     MenuAct benchScreen(Game &g, const BenchLog &bl, Bench &bench);
+    MenuAct hangarScreen(Game &g);
+    MenuAct dailyScreen(Game &g);
 };
 
 // Lifetime totals over every recorded run.

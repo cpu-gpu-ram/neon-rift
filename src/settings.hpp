@@ -29,6 +29,8 @@ struct RunRecord {
     int wave = 0, kills = 0, seconds = 0, maxMult = 1, accuracy = 0, bosses = 0;
     bool quit = false;  // left from the pause menu rather than losing every life
     int diff = 1;       // difficulty tier (older history files have no column: normal)
+    int mode = 0;       // 0 a normal run, 1 a Daily Rift (added in 1.3.0)
+    int ship = 0;       // ShipId (added in 1.3.0)
 };
 
 struct History {

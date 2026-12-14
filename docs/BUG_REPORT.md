@@ -1,6 +1,8 @@
 # Neon Rift: bug report
 
-Last updated 2026-12-13, version 1.2.0. The code is about 4,600 lines across 20 files in `src/`.
+Last updated 2026-12-14, version 1.3.0. The code is about 5,100 lines across 22 files in `src/`.
+
+1.3.0 adds the hangar (four ships: VECTOR, LANCE, NOVA, WRAITH), fifteen medals that unlock the new ships, and the Daily Rift (two rules a day, the same for everyone, with today's best and a streak). The goal is reasons to come back: something to unlock, something new every day.
 
 1.2.0 adds a difficulty slider in Settings with five tiers modelled on DOOM Eternal's, from JUST HERE FOR THE GLOW up to ULTRA-OVERLOAD (one life, no extra lives, permadeath). The names are original. The structure and the one-life top tier follow DOOM Eternal.
 
@@ -12,8 +14,8 @@ Last updated 2026-12-13, version 1.2.0. The code is about 4,600 lines across 20 
 |---|---|
 | Compiler warnings (g++ `-Wall -Wextra`, NDK clang for 3 Android ABIs) | 0 |
 | Sanitizer errors (clang ASan + UBSan, 10 simulated minutes) | 0 |
-| Bugs found in testing | 12 |
-| Bugs fixed | 12 |
+| Bugs found in testing | 17 |
+| Bugs fixed | 17 |
 | Known open bugs | 0 |
 | Not testable here | 5 (listed below) |
 
@@ -40,6 +42,12 @@ Last updated 2026-12-13, version 1.2.0. The code is about 4,600 lines across 20 
 | 17 | 1.2.0 + clang ASan/UBSan | tiers 1 and 5, 2 min each | PASS. No memory or undefined-behaviour errors |
 | 18 | 1.2.0 history and settings files | old 1.1.0 history lines, then new ones | PASS. Old lines load as normal difficulty; new lines save the tier; the difficulty setting saves and loads |
 | 19 | 1.2.0 APK on an Android 15 emulator | install over 1.1.0, settings, drag slider to 5/5, play, force-stop, relaunch | PASS. Upgrades in place (same signing key), one life on tier 5, setting kept after restart, no crash |
+| 20 | 1.3.0 desktop, every ship | bot, 150 s, seed 42 | PASS. **LANCE far ahead** (wave 10, Warden in 14 s, against VECTOR's wave 8 and 31 s), NOVA behind (bug 13) |
+| 21 | 1.3.0, after tuning | bot, 150 s, seeds 7 and 99, every ship | PASS. Waves 6-10 for all four; LANCE still kills bosses fastest (18-25 s), which is its role |
+| 22 | 1.3.0 Daily Rift | bot, from wave 15 until game over | PASS. Day record saved, DAILY DRIVER medal, game-over screen shows the daily line. **A 0-point run was announced as "new best today"** (bug 15) |
+| 23 | 1.3.0 screenshots | menu walk with hangar, medals and daily screens | **Medal text overlapped a stat bar** on locked ship cards (bug 14); **the medal card covered the boss WARNING banner** (bug 16) |
+| 24 | 1.3.0 `make test` | bot 4 min + touch bot 2 min | PASS |
+| 25 | 1.3.0 + g++ ASan/UBSan | WRAITH on ULTRA-OVERLOAD; NOVA daily from wave 8; LANCE touch from wave 14 | PASS. No memory or undefined-behaviour errors |
 
 I checked the screenshots from every run by eye.
 
@@ -97,6 +105,26 @@ I checked the screenshots from every run by eye.
 
 ### 12. README linked the old 1.0.0 APK (low, docs)
 - **Fix:** the README now links 1.2.0 and describes the difficulty levels and the `--diff` test option.
+
+### 13. LANCE was far stronger than the other ships (medium, balance)
+- **Symptom:** in bot runs LANCE reached wave 10 and beat the Warden in 14 s. VECTOR reached wave 8 in 31 s.
+- **Cause:** double damage on narrow shots: every bullet lands on one target, so it focuses one armour plate at a time.
+- **Fix:** damage x1.3 (was x2), bullet speed 1150 (was 1250). NOVA got x0.85 damage (was x0.72). WRAITH's dash cut does 5x damage. Over two more seeds all four ships land in the same band.
+
+### 14. Medal text overlapped a stat bar on locked ship cards (low, visual)
+- **Fix:** taller cards, with room between the bars, the medal line and the button.
+
+### 15. A 0-point Daily Rift was announced as "new best today" (low)
+- **Cause:** the first run of a day is its best by definition, even at zero.
+- **Fix:** it is still recorded, but only a score above zero is announced.
+
+### 16. The medal card covered the boss WARNING banner (low, visual)
+- **Fix:** the card now sits at the top left, under the score. The banners keep the centre.
+
+### 17. Tests hung on a locked screen (test only)
+- **Symptom:** `make test` hung before the first frame while the desktop session was locked.
+- **Cause:** behind a lock screen X11 never reports a new window as visible, and GLFW waits for that in a loop.
+- **Fix:** `NR_HIDDEN_WINDOW=1` creates the test window hidden. Rendering and screenshots still work.
 
 ### Test tooling changes (not player-facing)
 - `--diff 1-5` picks the difficulty for a test run. The autotest prints the tier and fails if a run has the wrong tier or more lives than the tier allows.
