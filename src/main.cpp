@@ -8,12 +8,15 @@
 //   ./neon_rift --make-icons DIR         render the app icon at every Android size
 //
 #include <ctime>
+#include <functional>
 
 #include "audio.hpp"
 #include "bot.hpp"
 #include "game.hpp"
 #include "menu.hpp"
 #include "platform.hpp"
+#include "record.hpp"
+#include "rlgl.h"
 #include "settings.hpp"
 #include "touch.hpp"
 
@@ -26,6 +29,7 @@ struct Options {
     int diff = -1;  // --diff: overrides the saved difficulty (0-based here)
     int ship = -1;  // --ship: fly this ship (0-3), locked or not
     bool daily = false;  // --daily: test runs are Daily Rifts
+    std::string record;  // --record OUT.mp4: play and record the trailer
 };
 
 static Options parseArgs(int argc, char **argv) {
@@ -48,9 +52,10 @@ static Options parseArgs(int argc, char **argv) {
         else if (a == "--make-icons" && more) o.iconDir = argv[++i];
         else if (a == "--ship" && more) o.ship = std::max(0, std::min(3, atoi(argv[++i])));
         else if (a == "--daily") o.daily = true;
+        else if (a == "--record" && more) { o.record = argv[++i]; o.windowed = true; o.width = 1920; o.height = 1080; }
         else if (a == "--help" || a == "-h") {
             printf("neon_rift [--touch] [--windowed] [--size WxH] [--autotest SECONDS] [--god] [--wave N] [--shots DIR] [--seed N] [--diff 1-5]\n"
-                   "          [--ship 0-3] [--daily] [--bench] [--make-icons DIR]\n");
+                   "          [--ship 0-3] [--daily] [--bench] [--make-icons DIR] [--record OUT.mp4]\n");
             exit(0);
         }
     }
@@ -116,10 +121,11 @@ int main(int argc, char **argv) {
     // The bloom pass already softens edges there.
     unsigned flags = 0;
     if (desktop) flags |= FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT;
-    if (!test) flags |= FLAG_VSYNC_HINT;
+    const bool recording = !opt.record.empty() && desktop;
+    if (!test && !recording) flags |= FLAG_VSYNC_HINT;
     // NR_HIDDEN_WINDOW=1: tests on a machine whose screen is locked. X11 never reports a new window as visible
     // behind a lock screen, and GLFW waits for that forever; a hidden window skips the wait.
-    if (test && getenv("NR_HIDDEN_WINDOW")) flags |= FLAG_WINDOW_HIDDEN;
+    if ((test || recording) && getenv("NR_HIDDEN_WINDOW")) flags |= FLAG_WINDOW_HIDDEN;
     SetConfigFlags(flags);
     SetTraceLogLevel(LOG_WARNING);
     if (isAndroid()) InitWindow(0, 0, "Neon Rift");  // 0,0 = the whole screen
@@ -130,7 +136,7 @@ int main(int argc, char **argv) {
     if (!test) SetTargetFPS(baseFps);
 
     // storage: test and benchmark-from-the-command-line runs never touch the player's own files
-    const std::string suffix = (test || opt.bench) ? "_test" : "";
+    const std::string suffix = (test || opt.bench || recording) ? "_test" : "";
     Settings set;
     set.path = dataDir() + "neon_rift_settings" + suffix + ".txt";
     set.load();
@@ -141,7 +147,7 @@ int main(int argc, char **argv) {
     BenchLog benchLog;
     benchLog.path = dataDir() + "neon_rift_bench" + suffix + ".txt";
     benchLog.load();
-    const bool manageFullscreen = desktop && !test && !opt.bench && !opt.windowed;
+    const bool manageFullscreen = desktop && !test && !opt.bench && !opt.windowed && !recording;
     if (manageFullscreen && set.fullscreen) ToggleBorderlessWindowed();
 
     InitAudioDevice();
@@ -252,6 +258,207 @@ int main(int argc, char **argv) {
         rng.seed((unsigned)time(nullptr));
     };
     if (opt.bench) startBench();
+
+
+    // ---------------------------------------------------------------- the trailer
+    // `neon_rift --record OUT.mp4`: a scripted tour (menus, then the bot playing every ship and boss) in real
+    // time, recorded with the game's own sound. Uses the test data files and a showcase profile that is never
+    // saved. A thumbnail PNG is written next to the video.
+    if (recording) {
+        Recorder rec;
+        if (!rec.open(opt.record)) { printf("record: could not start ffmpeg\n"); CloseWindow(); return 1; }
+        printf("record: %dx%d -> %s\n", rec.w, rec.h, opt.record.c_str());
+        SetTargetFPS(60);
+        SetMasterVolume(0);  // the tap is before the master volume: silent speakers, full sound in the video
+        const float sfxOn = 0.8f;
+        gSfxVol = sfxOn;
+        gMusicVol = 0.6f * 0.8f;
+        g.god = true;
+        g.touchUI = false;
+        g.prof.path.clear();
+        g.prof.medals = (1u << M_FIRST_WAVE) | (1u << M_WAVE5) | (1u << M_WARDEN) | (1u << M_MULT10) | (1u << M_WAVE10) |
+                        (1u << M_POWER5) | (1u << M_CLEAN);
+        g.prof.ship = SH_VECTOR;
+        const std::string thumb = opt.record.substr(0, opt.record.find_last_of('.')) + "-thumbnail.png";
+        float dashWait = 0, capT = 0, capDur = 0;
+        const char *capTitle = nullptr, *capSub = nullptr;
+        bool forceOver = false, card = false, endCard = false, thumbWanted = false;
+        float cardT = 0, cardDur = 1;
+
+        auto drawCaption = [&]() {
+            if (!capTitle) return;
+            float in = clampf(capT / 0.35f, 0, 1), a = std::min(in, clampf((capDur - capT) / 0.35f, 0, 1));
+            float tw = MeasureTextEx(gFont, capTitle, 40, 1.6f).x, sw2 = capSub ? MeasureTextEx(gFont, capSub, 21, 0.84f).x : 0;
+            float w = std::max(tw, sw2) + 60, h = capSub ? 92 : 62, x = 40 - (1 - in) * 50, y = VH - h - 92;
+            DrawRectangleRec({x, y, w, h}, fadeC({8, 6, 20, 255}, 0.84f * a));
+            DrawRectangleRec({x, y, 6, h}, fadeC(C_PINK, a));
+            text(capTitle, x + 26, y + 8, 40, fadeC(C_YELLOW, a));
+            if (capSub) text(capSub, x + 27, y + 58, 21, fadeC(C_WHITE, 0.92f * a));
+        };
+        auto drawCard = [&]() {
+            float a = clampf(cardT / 0.6f, 0, 1) * clampf((cardDur - cardT) / 0.5f, 0, 1);
+            DrawRectangle(0, 0, VW, VH, fadeC({6, 4, 16, 255}, 0.45f * a));
+            float y = VH * 0.30f;
+            text("NEON RIFT", VW / 2.f - 5, y, 150, fadeC(C_PINK, 0.8f * a), 1);
+            text("NEON RIFT", VW / 2.f + 5, y, 150, fadeC(C_CYAN, 0.8f * a), 1);
+            text("NEON RIFT", VW / 2.f, y, 150, fadeC(C_WHITE, a), 1);
+            if (!endCard) text("a twin-stick neon arena shooter", VW / 2.f, y + 172, 32, fadeC(C_CYAN, a), 1);
+            else {
+                text("FREE  -  LINUX + ANDROID  -  FULLY OFFLINE", VW / 2.f, y + 172, 30, fadeC(C_YELLOW, a), 1);
+                text("github.com/cpu-gpu-ram/neon-rift", VW / 2.f, y + 224, 32, fadeC(C_WHITE, a), 1);
+            }
+        };
+        // one frame of the game in real time, drawn the way the main loop draws it
+        auto frame = [&](float dt) {
+            g.t += dt;
+            bool fight = g.state == S_PLAY || g.state == S_UPGRADE;
+            gMood = fight && g.boss.active && !g.boss.dying ? g.boss.kind : -1;
+            if (g.state == S_TITLE) { gDr = 0; gBa = 0.7f; gAr = 1; }
+            else if (g.state == S_PLAY) { gDr = 1; gBa = 1; gAr = g.boss.active ? 1.f : 0.85f; }
+            else if (g.state == S_UPGRADE) { gDr = 0.25f; gBa = 0.8f; gAr = 1; }
+            else { gDr = 0; gBa = 0.5f; gAr = 0.6f; }
+            if (g.state == S_TITLE) {
+                g.updateFx(dt);
+                g.titleT -= dt;
+                if (g.titleT <= 0) {
+                    g.titleT = frand(0.4f, 1.0f);
+                    Vector2 q = V(frand(100, VW - 100), frand(100, VH - 100));
+                    Color c = chance(0.5f) ? C_PINK : (chance(0.5f) ? C_CYAN : C_YELLOW);
+                    g.explode(q, c, 50, 350, 1.0f);
+                    g.ring(q, 5, 150, 0.6f, c, 3);
+                    g.grid.impulse(q, 900, 300);
+                }
+            } else if (g.state == S_PLAY) {
+                Input in = botInput(g, dashWait);
+                if (forceOver) { g.over = 1; in.over = true; forceOver = false; }
+                g.timeScale += (1 - g.timeScale) * std::min(1.f, dt * 2.2f);
+                if (g.freezeT > 0) g.freezeT -= dt;
+                else { g.update(dt * g.timeScale, in); g.updateFx(dt * g.timeScale); }
+            } else if (g.state == S_UPGRADE) {
+                g.updateFx(dt);
+                g.upgT += dt;
+                if (g.upgT > 1.2f) g.cardSel = 2;  // the selection moves once, then the card is taken
+                if (g.upgT > 2.5f) g.applyUpgrade(g.cards[g.cardSel]);
+            } else g.updateFx(dt);
+            capT += dt;
+            cardT += dt;
+
+            Vector2 shakeOffs{0, 0};
+            float rot = 0, sh = g.shake * 0.8f;
+            if (sh > 0) { shakeOffs = V(frand(-sh, sh), frand(-sh, sh)) * 0.6f; rot = frand(-sh, sh) * 0.02f; }
+            fx.beginScene();
+            gTextScale = fx.rs;
+            BeginMode2D(fx.camera(shakeOffs, rot));
+            g.drawWorld();
+            EndMode2D();
+            BeginMode2D(fx.camera());
+            if (g.state == S_PLAY || g.state == S_UPGRADE) g.drawHUD();
+            menu.ui.begin(UIInput{}, g.t);
+            if (g.state == S_TITLE && !card) menu.title(g, set, hist, benchLog, bench, false, false);
+            if (g.state == S_UPGRADE) g.drawUpgrade();
+            menu.ui.end();
+            if (card) drawCard();
+            if (thumbWanted) {
+                DrawRectangleGradientV(0, VH / 2, VW, VH / 2, BLANK, fadeC({6, 4, 16, 255}, 0.9f));
+                text("NEON RIFT", VW / 2.f - 6, VH * 0.56f, 150, fadeC(C_PINK, 0.85f), 1);
+                text("NEON RIFT", VW / 2.f + 6, VH * 0.56f, 150, fadeC(C_CYAN, 0.85f), 1);
+                text("NEON RIFT", VW / 2.f, VH * 0.56f, 150, C_WHITE, 1);
+                text("4 SHIPS  -  4 BOSSES  -  15 MEDALS  -  DAILY RIFT", VW / 2.f, VH * 0.86f, 34, C_YELLOW, 1);
+            } else drawCaption();
+            EndMode2D();
+            fx.endScene(g.aberr, g.flash, 2);
+            BeginDrawing();
+            float scale = std::min(GetScreenWidth() / (float)VW, GetScreenHeight() / (float)VH);
+            fx.present(scale, V((GetScreenWidth() - VW * scale) / 2, (GetScreenHeight() - VH * scale) / 2));
+            if (thumbWanted) {  // the thumbnail: written to a PNG, never part of the video
+                rlDrawRenderBatchActive();
+                Image im = LoadImageFromScreen();
+                ExportImage(im, thumb.c_str());
+                UnloadImage(im);
+                thumbWanted = false;
+            } else rec.tick();
+            EndDrawing();
+        };
+        auto run = [&](float dur, const std::function<void(float)> &each = nullptr) {
+            float t = 0;
+            rec.resume();
+            while (t < dur && !WindowShouldClose()) {
+                float dt = std::min(GetFrameTime(), 1 / 20.f);
+                t += dt;
+                if (each) each(t);
+                frame(dt);
+            }
+            rec.pause();
+        };
+        auto caption = [&](const char *title, const char *sub, float dur) { capTitle = title; capSub = sub; capT = 0; capDur = dur; };
+        auto titleShot = [&](Screen sc, int tab, float dur, const char *title, const char *sub,
+                             const std::function<void(float)> &each = nullptr) {
+            g.state = S_TITLE;
+            g.clearWorld();
+            menu.go(sc);
+            menu.hangarTab = tab;
+            caption(title, sub, dur);
+            run(dur, each);
+        };
+        // start a run, play it silently up to the moment worth filming, then film
+        auto playShot = [&](int wave, int ship, float skip, float dur, const char *title, const char *sub,
+                            bool untilUpgrade = false, bool overdrive = false, float thumbAt = -1) {
+            g.forceShip = ship;
+            g.newGame(wave);
+            gSfxVol = 0;  // sounds of the skipped part would spill into the shot
+            float ff = 0;
+            while ((ff < skip || (untilUpgrade && g.state != S_UPGRADE)) && ff < 90) {
+                Input in = botInput(g, dashWait);
+                if (g.state == S_UPGRADE) break;
+                g.update(1 / 60.f, in);
+                g.updateFx(1 / 60.f);
+                ff += 1 / 60.f;
+            }
+            gSfxVol = sfxOn;
+            forceOver = overdrive;
+            caption(title, sub, dur);
+            run(dur, [&](float t) { if (thumbAt >= 0 && t >= thumbAt && t - GetFrameTime() < thumbAt) thumbWanted = true; });
+        };
+        auto cardShot = [&](bool end, float dur) {
+            g.state = S_TITLE;
+            g.clearWorld();
+            card = true; endCard = end; cardT = 0; cardDur = dur;
+            capTitle = nullptr;
+            run(dur);
+            card = false;
+        };
+
+        cardShot(false, 3.8f);
+        titleShot(SC_MAIN, 0, 3.2f, nullptr, nullptr);
+        titleShot(SC_HANGAR, 0, 5.0f, "4 SHIPS", "each flies and fights its own way",
+                  [&](float t) { g.prof.ship = std::min(3, (int)(t / 1.2f)); });
+        titleShot(SC_HANGAR, 1, 3.4f, "15 MEDALS", "some of them open new ships");
+        titleShot(SC_DAILY, 0, 4.0f, "DAILY RIFT", "two new rules every day, the same for everyone");
+        g.prof.ship = SH_VECTOR;
+        playShot(1, SH_VECTOR, 9, 8.0f, "SURVIVE THE RIFT", "chain kills to grow the multiplier, up to x20");
+        playShot(1, SH_VECTOR, 0, 4.4f, "UPGRADES", "pick one of three after waves 2, 5, 7, 10...", true);
+        playShot(5, SH_VECTOR, 4.5f, 8.5f, "4 BOSSES", "the Warden opens once three plates are gone", false, false, 5.0f);
+        playShot(10, SH_LANCE, 4.5f, 6.5f, "LANCE", "narrow, piercing shots: the boss killer");
+        playShot(15, SH_NOVA, 4.5f, 6.5f, "NOVA", "two extra bullets in a wide fan");
+        playShot(20, SH_WRAITH, 4.5f, 6.5f, "WRAITH", "dashes twice as often and cuts through enemies");
+        playShot(4, SH_VECTOR, 6, 6.0f, "OVERDRIVE", "golden piercing fire and double points", false, true);
+        playShot(12, SH_NOVA, 8, 7.0f, "ENDLESS WAVES", "five difficulty levels, up to one life only");
+        cardShot(true, 5.5f);
+        bool ok = rec.finish();
+        printf("record: thumbnail %s\n", thumb.c_str());
+        fx.unload();
+        unloadFont();
+        if (gAudio) {
+            detachLimiter();
+            StopAudioStream(music);
+            UnloadAudioStream(music);
+            unloadMusic();  // joins the music thread
+            unloadSfx();
+            CloseAudioDevice();
+        }
+        CloseWindow();
+        return ok ? 0 : 1;
+    }
 
     while (!quit && !WindowShouldClose()) {
         relayout();
