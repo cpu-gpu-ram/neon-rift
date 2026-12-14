@@ -61,6 +61,21 @@ struct Boss {
     float health() const;       // 0..1 for the HUD bar
 };
 
+// Difficulty tiers, modelled on DOOM Eternal's five: the top one is the hard tier with a single life.
+struct DiffInfo {
+    const char *name, *desc;
+    Color col;
+    int lives;          // lives at the start of a run
+    float respawnInv;   // seconds of invulnerability after a respawn
+    float enemyTime;    // enemy clock speed: movement, turning and fire rate
+    float bulletSpd;    // enemy bullet speed
+    float budget;       // enemies per wave
+    float scoreMul;     // all points are multiplied by this
+    bool extraLives;    // +1 life pickups and the Extra Life upgrade exist
+};
+constexpr int DIFF_COUNT = 5, DIFF_DEFAULT = 1;
+extern const DiffInfo DIFFS[DIFF_COUNT];
+
 struct Player {
     Vector2 p{VW / 2.f, VH / 2.f}, v{0, 0};
     float ang = -PI / 2, fireT = 0, dashT = 0, dashCD = 0, invuln = 2, respawn = 0;
@@ -97,6 +112,11 @@ struct Game {
     bool paused = false, god = false, touchUI = false;
     float overScreenT = 0;  // time on the game-over screen, so a stray tap can't skip it
     float t = 0, playTime = 0;
+    int diff = DIFF_DEFAULT;      // difficulty of the run in progress
+    int wantDiff = DIFF_DEFAULT;
+    int godHits = 0;              // test only: hits god mode absorbed  // difficulty the next run starts with (from Settings)
+    const DiffInfo &D() const { return DIFFS[diff]; }
+    long long pts(long long p) const { return (long long)llroundf((float)p * D().scoreMul); }
     long long score = 0;
     int mult = 1, combo = 0, maxMult = 1, kills = 0, wave = 0, budget = 0, nextId = 1;
     long long shotsFired = 0, shotsHit = 0;

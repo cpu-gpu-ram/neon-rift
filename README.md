@@ -8,7 +8,7 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 
 ## Download
 
-**Android:** [`android/release/NeonRift-1.0.0.apk`](android/release/NeonRift-1.0.0.apk), also attached to the [latest release](../../releases/latest).
+**Android:** [`android/release/NeonRift-1.2.0.apk`](android/release/NeonRift-1.2.0.apk), also attached to the [latest release](../../releases/latest).
 
 - Android 7.0 or newer, on arm64, armv7 or x86_64.
 - Fully offline: the app requests **no permissions**, so it can't use the network.
@@ -18,6 +18,7 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 
 ## Features
 
+- **Five difficulty levels** (Settings, modelled on DOOM Eternal's): JUST HERE FOR THE GLOW, BURN ME BRIGHT (normal), ULTRA-NEON, OVERLOAD, and ULTRA-OVERLOAD, which gives you one life and no extra lives, so one death ends the run. Harder levels mean faster, more aggressive enemies, more of them, fewer lives and a bigger score multiplier (x0.5 up to x3).
 - **Seven enemy types.** Splitting rocks, homing seekers, weavers that dodge your shots, gunners that charge and fire bursts, splitters that burst into minis, and gravity wells that bend you, your bullets and the background grid.
 - **The Warden.** A boss every 5 waves. It has six armour plates and a shielded core that opens once three plates are destroyed. It cycles through four attack patterns (spiral, rings, aimed volleys, summons), enrages below 40% health, and returns tougher each time.
 - **Twelve upgrades.** You choose one of three cards after waves 2, 5, 7, 10 and so on.
@@ -67,7 +68,7 @@ You need the Android SDK (`platforms;android-35`, build-tools) and NDK under `~/
 make test
 ```
 
-A bot plays the real game at a fixed 60 Hz timestep, once with keyboard input and once through the touch controls. It checks every entity for invalid positions, saves screenshots and prints a report. The exit code is 0 on pass and 2 on fail. Options: `--autotest SECONDS [--god] [--touch] [--wave N] [--shots DIR] [--seed N]`.
+A bot plays the real game at a fixed 60 Hz timestep, once with keyboard input and once through the touch controls. It checks every entity for invalid positions, saves screenshots and prints a report. The exit code is 0 on pass and 2 on fail. Options: `--autotest SECONDS [--god] [--touch] [--wave N] [--shots DIR] [--seed N] [--diff 1-5]`.
 
 Test results and every bug found so far are in [docs/BUG_REPORT.md](docs/BUG_REPORT.md).
 

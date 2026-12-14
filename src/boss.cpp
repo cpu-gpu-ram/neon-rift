@@ -104,7 +104,7 @@ void Game::killBoss() {
     explode(b.p, C_CYAN, 200, 700, 1.4f);
     for (int i = 0; i < 3; i++) ring(b.p, 10, 500 + i * 250.f, 0.8f + i * 0.3f, i == 1 ? C_CYAN : col, 6);
     grid.impulse(b.p, 2500, 900);
-    long long bonus = 5000LL * (b.tier + 1);
+    long long bonus = pts(5000LL * (b.tier + 1));
     score += bonus;
     std::string name = BOSSES[b.kind].name + 4;  // drop "THE "
     popup(b.p, name + " DOWN +" + std::to_string(bonus), C_YELLOW, 40, 2.2f);
@@ -573,9 +573,9 @@ bool Game::bulletVsBoss(Bullet &bu) {
                     explode(sp, c, 70, 500, 1.0f);
                     ring(sp, 10, 160, 0.5f, c, 4);
                     grid.impulse(sp, 900, 260);
-                    long long pts = 500LL * mult;
-                    score += pts;
-                    popup(sp, "+" + std::to_string(pts), C_YELLOW, 26);
+                    long long p = pts(500LL * mult);
+                    score += p;
+                    popup(sp, "+" + std::to_string(p), C_YELLOW, 26);
                     for (int k = 0; k < 6; k++) shards.push_back({sp, dirv(frand(0, 2 * PI)) * frand(80, 300), 9});
                     shake = std::max(shake, 14.f);
                     snd.explode.play(1, 0.7f);
@@ -621,9 +621,9 @@ bool Game::bulletVsBoss(Bullet &bu) {
                 shotsHit++;
                 if (d.hp <= 0) {
                     explode(d.p, C_YELLOW, 20, 260, 0.45f);
-                    long long pts = 50LL * mult;
-                    score += pts;
-                    popup(d.p, "+" + std::to_string(pts), C_YELLOW, 18, 0.6f);
+                    long long p = pts(50LL * mult);
+                    score += p;
+                    popup(d.p, "+" + std::to_string(p), C_YELLOW, 18, 0.6f);
                     if (chance(0.4f)) shards.push_back({d.p, dirv(frand(0, 2 * PI)) * frand(60, 200), 9});
                     snd.explode.play(0.4f, 1.5f);
                 } else snd.hit.play(0.2f, 1.4f);

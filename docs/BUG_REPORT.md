@@ -1,6 +1,8 @@
 # Neon Rift: bug report
 
-Last updated 2026-12-13, version 1.1.0. The code is about 4,550 lines across 20 files in `src/`.
+Last updated 2026-12-13, version 1.2.0. The code is about 4,600 lines across 20 files in `src/`.
+
+1.2.0 adds a difficulty slider in Settings with five tiers modelled on DOOM Eternal's, from JUST HERE FOR THE GLOW up to ULTRA-OVERLOAD (one life, no extra lives, permadeath). The names are original. The structure and the one-life top tier follow DOOM Eternal.
 
 1.1.0 adds the menu system (settings, history, how to play, benchmark), separate boss code, an Android fullscreen activity with no black bars or nav bar, and a test-bot fix.
 
@@ -10,8 +12,8 @@ Last updated 2026-12-13, version 1.1.0. The code is about 4,550 lines across 20 
 |---|---|
 | Compiler warnings (g++ `-Wall -Wextra`, NDK clang for 3 Android ABIs) | 0 |
 | Sanitizer errors (clang ASan + UBSan, 10 simulated minutes) | 0 |
-| Bugs found in testing | 9 |
-| Bugs fixed | 9 |
+| Bugs found in testing | 12 |
+| Bugs fixed | 12 |
 | Known open bugs | 0 |
 | Not testable here | 5 (listed below) |
 
@@ -31,6 +33,13 @@ Last updated 2026-12-13, version 1.1.0. The code is about 4,550 lines across 20 
 | 10 | 1.1.0 desktop, fixed bot | same seeds | PASS. Wave 3 cleared in 10-18 s on every seed, no stalls |
 | 11 | 1.1.0 desktop, `make test` | bot 4 min + touch bot 2 min | PASS. Touch run reached wave 7 and beat the Warden |
 | 12 | 1.1.0 APK on an Android 15 emulator | install, launch, menu, play, move stick | PASS. True fullscreen, crisp text, stick moves the ship, no crash |
+| 13 | 1.2.0 desktop, each difficulty tier | bot, 150 s, seed 4, tiers 1-5 | PASS. Each tier starts with the right lives. On tier 5 the first death ends the run |
+| 14 | 1.2.0 desktop, tiers 1 and 5 | bot, 150 s, seeds 1-3, new rule check (right tier, never more lives than allowed) | PASS, 6 of 6 |
+| 15 | 1.2.0 desktop, god mode | kills in 100 s, seed 1 | Tier 1: 79, tier 2: 109, tier 5: 203. Harder tiers send more enemies, faster |
+| 16 | 1.2.0 desktop, `make test` (default tier) | bot 4 min + touch bot 2 min | PASS. **Same scores as 1.1.0** (26,365 and 62,060), so the default tier is the unchanged game |
+| 17 | 1.2.0 + clang ASan/UBSan | tiers 1 and 5, 2 min each | PASS. No memory or undefined-behaviour errors |
+| 18 | 1.2.0 history and settings files | old 1.1.0 history lines, then new ones | PASS. Old lines load as normal difficulty; new lines save the tier; the difficulty setting saves and loads |
+| 19 | 1.2.0 APK on an Android 15 emulator | install over 1.1.0, settings, drag slider to 5/5, play, force-stop, relaunch | PASS. Upgrades in place (same signing key), one life on tier 5, setting kept after restart, no crash |
 
 I checked the screenshots from every run by eye.
 
@@ -78,8 +87,25 @@ I checked the screenshots from every run by eye.
 - **Fix:** the bot now leads its shots (it aims where the enemy will be when the bullet arrives) and moves in closer when only one or two enemies are left. The autotest now also prints how long each wave took, so slow waves show up before they become stalls.
 - **Note:** this was only in the test bot. Players were never affected.
 
+### 10. Default slider label repeated its heading (low, visual)
+- **Symptom:** the settings screen showed the heading DIFFICULTY directly above a row labelled "Difficulty".
+- **Fix:** the row is now labelled "Level".
+
+### 11. Difficulty name on the HUD was hard to read (low, visual)
+- **Symptom:** in screenshots the tier name under the bombs was small and faint.
+- **Fix:** it is now slightly larger and brighter.
+
+### 12. README linked the old 1.0.0 APK (low, docs)
+- **Fix:** the README now links 1.2.0 and describes the difficulty levels and the `--diff` test option.
+
+### Test tooling changes (not player-facing)
+- `--diff 1-5` picks the difficulty for a test run. The autotest prints the tier and fails if a run has the wrong tier or more lives than the tier allows.
+- God mode now counts the hits it absorbs and gives the same short grace period a respawn would. This stops one collision being counted many times.
+- **Measurement note:** comparing deaths between tiers was misleading. On easy, the bot's 5 lives carry it into harder late waves, so it died more there than on normal. Hits absorbed in god mode were also too few to compare, because the bot dodges almost perfectly. Kills per minute was the measure that clearly showed the difference.
+
 ## Not verified (needs a human or hardware)
 
+1. **How each tier feels to a human.** The bot reacts instantly, so it can't judge whether ULTRA-NEON or OVERLOAD feel fair. The numbers are in the `DIFFS` table at the top of `src/game.cpp`.
 1. **Feel and difficulty.** The second Warden (wave 10) killed the bot 11 times and may be too hard. The tuning is in `startBoss` and `updateBoss`.
 2. **Audio by ear.** All the sound starts correctly on desktop and Android, but I can't listen to it.
 3. **A real Android phone.** I tested on an emulator with a software GPU, so real frame rate and the feel of the touch controls are unmeasured. Only the x86_64 build was run. The arm64 and armv7 builds compiled and linked cleanly.

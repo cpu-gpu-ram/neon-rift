@@ -4,6 +4,14 @@
 
 #include "audio.hpp"
 
+const DiffInfo DIFFS[DIFF_COUNT] = {
+    {"JUST HERE FOR THE GLOW", "5 lives, slower enemies, fewer of them. Score x0.5", C_GREEN, 5, 3.5f, 0.80f, 0.80f, 0.80f, 0.5f, true},
+    {"BURN ME BRIGHT", "The intended game. 3 lives. Score x1", C_CYAN, 3, 2.5f, 1.00f, 1.00f, 1.00f, 1.0f, true},
+    {"ULTRA-NEON", "Faster, more aggressive enemies, and more of them. Score x1.5", C_YELLOW, 3, 2.0f, 1.12f, 1.12f, 1.15f, 1.5f, true},
+    {"OVERLOAD", "2 lives. Enemies hit hard and fast. Score x2", C_ORANGE, 2, 1.6f, 1.25f, 1.25f, 1.30f, 2.0f, true},
+    {"ULTRA-OVERLOAD", "OVERLOAD with ONE life and no extra lives. One death ends it. Score x3", C_PINK, 1, 1.6f, 1.25f, 1.25f, 1.30f, 3.0f, false},
+};
+
 void Game::loadScores() {
     scores.clear();
     std::ifstream f(scorePath);
@@ -55,7 +63,9 @@ void Game::clearWorld() {
 void Game::newGame(int startWave) {
     clearWorld();
     parts.clear(); rings.clear();
+    diff = std::max(0, std::min(DIFF_COUNT - 1, wantDiff));
     pl = Player();
+    pl.lives = D().lives;
     st = Stats();
     for (int &l : upgLv) l = 0;
     score = 0; mult = 1; combo = 0; maxMult = 1; kills = 0; shotsFired = shotsHit = 0; bossKills = 0;
@@ -73,7 +83,7 @@ void Game::startWave() {
     wave++;
     waveActive = true;
     bool bossWave = wave % 5 == 0;
-    budget = bossWave ? 0 : 7 + wave * 4;
+    budget = bossWave ? 0 : (int)lroundf((7 + wave * 4) * D().budget);
     spawnT = 0.8f;
     if (bossWave) {
         bossPending = 2.6f;
@@ -179,7 +189,7 @@ void Game::director(float dt) {
     }
     if (budget <= 0 && bossPending <= 0 && !boss.active && alive == 0) {
         waveActive = false;
-        long long bonus = 250LL * wave;
+        long long bonus = pts(250LL * wave);
         score += bonus;
         bigBanner("WAVE " + std::to_string(wave) + " CLEAR", "+" + std::to_string(bonus), 1.8f);
         betweenT = 2.0f;
@@ -192,7 +202,7 @@ void Game::openUpgrade() {
     std::vector<int> ok;
     for (int i = 0; i < U_COUNT; i++) {
         if (upgLv[i] >= UPG[i].maxLv) continue;
-        if (i == U_LIFE && pl.lives >= 6) continue;
+        if (i == U_LIFE && (pl.lives >= 6 || !D().extraLives)) continue;
         ok.push_back(i);
     }
     std::shuffle(ok.begin(), ok.end(), rng);
@@ -228,11 +238,12 @@ void Game::applyUpgrade(int u) {
 }
 
 void Game::fireE(Vector2 p, Vector2 v, float r, Color c) {
-    if (ebullets.size() < 900) ebullets.push_back({p, v, r, 7.f, c});
+    if (ebullets.size() < 900) ebullets.push_back({p, v * D().bulletSpd, r, 7.f, c});
 }
 
 void Game::hitPlayer() {
-    if (god || !pl.alive || pl.invuln > 0 || pl.dashT > 0 || gameOverT >= 0) return;
+    if (!pl.alive || pl.invuln > 0 || pl.dashT > 0 || gameOverT >= 0) return;
+    if (god) { godHits++; pl.invuln = D().respawnInv; return; }  // count it, then the same grace a respawn would give
     if (pl.shield > 0) {
         pl.shield = 0;
         pl.invuln = 1.2f;
@@ -264,7 +275,7 @@ void Game::respawnPlayer() {
     pl.alive = true;
     pl.p = V(VW / 2.f, VH / 2.f);
     pl.v = V(0, 0);
-    pl.invuln = 2.5f;
+    pl.invuln = D().respawnInv;
     for (auto &e : enemies)
         if (!e.dead && e.type != E_WELL && dist(e.p, pl.p) < 200) { e.dead = true; explode(e.p, e.col, 20, 300, 0.6f); }
     ring(pl.p, 10, 260, 0.6f, C_CYAN, 4);
@@ -276,7 +287,7 @@ void Game::dropPickup(Vector2 p, float bonus) {
     if (!chance(0.055f + bonus)) return;
     float r = frand(0, 100);
     int kind = r < 40 ? 0 : r < 65 ? 1 : r < 90 ? 2 : 3;
-    if (kind == 3 && pl.lives >= 6) kind = 0;
+    if (kind == 3 && (pl.lives >= 6 || !D().extraLives)) kind = 0;
     pickups.push_back({p, dirv(frand(0, 2 * PI)) * 40, kind, 11, 0});
 }
 
@@ -287,9 +298,9 @@ void Game::killEnemy(Enemy &e) {
     comboT = 2.6f;
     mult = std::min(20, 1 + combo / 5);
     maxMult = std::max(maxMult, mult);
-    long long pts = (long long)e.pts * mult;
-    score += pts;
-    if (e.pts >= 80 || mult > 1) popup(e.p, "+" + std::to_string(pts), mult >= 5 ? C_YELLOW : C_WHITE, 18 + std::min(14, mult));
+    long long p = pts((long long)e.pts * mult);
+    score += p;
+    if (e.pts >= 80 || mult > 1) popup(e.p, "+" + std::to_string(p), mult >= 5 ? C_YELLOW : C_WHITE, 18 + std::min(14, mult));
     explode(e.p, e.col, 16 + (int)e.r, 250 + e.r * 5, 0.8f);
     ring(e.p, e.r * 0.5f, e.r * 3.5f, 0.35f, e.col, 3);
     grid.impulse(e.p, 300 + e.r * 18, 110 + e.r * 3);
@@ -378,7 +389,7 @@ void Game::collectPickup(Pickup &k) {
     std::string label = names[k.kind];
     switch (k.kind) {
         case 0:
-            if (pl.wlevel >= 5) { score += 1000; label = "MAX POWER +1000"; }
+            if (pl.wlevel >= 5) { score += pts(1000); label = "MAX POWER +" + std::to_string(pts(1000)); }
             else pl.wlevel++;
             break;
         case 1: pl.shield = 1; break;
@@ -632,7 +643,7 @@ void Game::updateLoot(float dt) {
             if (l < st.magnet) s.v += d * (2200 / std::max(l, 1.f)) * dt;
             if (l < 20) {
                 s.life = 0;
-                score += 10LL * mult;
+                score += pts(10LL * mult);
                 if (overT <= 0) over = std::min(1.f, over + 0.011f * st.overGain);
                 snd.shard.play(0.4f, 1 + std::min(1.f, mult * 0.05f));
             }
@@ -657,8 +668,8 @@ void Game::update(float dt, const Input &in) {
     if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 0; mult = 1; } }
     director(dt);
     updatePlayer(dt, in);
-    updateEnemies(dt);
-    updateBoss(dt);
+    updateEnemies(dt * D().enemyTime);
+    updateBoss(dt * (1 + (D().enemyTime - 1) * 0.6f));  // bosses scale less: they are already tuned hard
     updateBullets(dt);
     collide();
     updateLoot(dt);
@@ -817,6 +828,8 @@ void Game::drawHUD() {
         neonCircle(c, 8, C_ORANGE, 2);
         DrawCircleV(c, 3, C_ORANGE);
     }
+
+    text(D().name, AR - 18, 128, 15, fadeC(D().col, 0.85f), 2);
 
     text("POWER", 42, AB - 52, 16, fadeC(C_WHITE, 0.6f));
     for (int i = 0; i < 5; i++) {

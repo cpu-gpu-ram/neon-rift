@@ -5,7 +5,7 @@
 
 #include "audio.hpp"
 
-static const char *VERSION = "1.1.0";
+static const char *VERSION = "1.2.0";
 
 // =================================================================== widgets
 void UI::begin(const UIInput &i, float time) {
@@ -271,6 +271,20 @@ MenuAct Menu::settingsScreen(Game &g, Settings &s, bool desktop) {
     ui.toggle({rx, y, cw, h}, "Show FPS", s.showFps); y += step;
     if (desktop) { ui.toggle({rx, y, cw, h}, "Fullscreen", s.fullscreen); y += step; }
 
+    // difficulty goes under whichever column is shorter
+    float yl = 158 + 3 * step + (g.touchUI ? 48 + 2 * step : 0), yr = y;
+    float dx = yl <= yr ? lx : rx;
+    y = std::min(yl, yr) + 18;
+    text("DIFFICULTY", dx, y, 20, C_PINK);
+    y += 30;
+    const DiffInfo &di = DIFFS[s.difficulty];
+    ui.slider({dx, y, cw, h}, "Level", s.difficulty, 0, DIFF_COUNT - 1, std::to_string(s.difficulty + 1) + "/" + std::to_string(DIFF_COUNT));
+    y += h + 10;
+    text(di.name, dx + 4, y, 24, di.col);
+    text(di.desc, dx + 4, y + 32, 17, fadeC(C_WHITE, 0.7f));
+    if (g.state != S_TITLE && s.difficulty != g.diff)
+        text("Starts with your next run", dx + cw, y + 4, 17, fadeC(C_YELLOW, 0.85f), 2);
+
     MenuAct act = MA_NONE;
     if (ui.button({VW / 2.f - 300, VH - 120.f, 280, 56}, "RESET TO DEFAULTS", C_ORANGE, 22)) s.reset();
     if (ui.button({VW / 2.f + 20, VH - 120.f, 280, 56}, "BACK", C_CYAN)) act = MA_SETTINGS_CLOSED;
@@ -326,6 +340,7 @@ MenuAct Menu::historyScreen(Game &, const History &h) {
         const RunRecord &r = h.runs[idx];
         float ry = 222 + i * 37.f;
         if (i % 2 == 0) DrawRectangleRec({tx + 12, ry - 5, tw - 24, 34}, fadeC(C_WHITE, 0.04f));
+        DrawRectangleRec({tx + 12, ry - 5, 4, 34}, DIFFS[r.diff].col);  // difficulty strip
         Color c = r.score == best && best > 0 ? C_YELLOW : C_WHITE;
         text(shortDate(r.when) + (r.quit ? "  (quit)" : ""), cDate, ry, 19, fadeC(C_WHITE, 0.7f));
         text(withCommas(r.score), cScore, ry, 19, c, 2);
@@ -339,6 +354,7 @@ MenuAct Menu::historyScreen(Game &, const History &h) {
     if (ui.button({VW / 2.f - 440, by, 240, 56}, "< NEWER", C_CYAN, 22, histPage > 0)) histPage--;
     if (ui.button({VW / 2.f - 120, by, 240, 56}, "BACK", C_CYAN)) { go(SC_MAIN); return act; }
     if (ui.button({VW / 2.f + 200, by, 240, 56}, "OLDER >", C_CYAN, 22, histPage < pages - 1)) histPage++;
+    text("Left strip colour = difficulty", tx + 24, 148, 18, fadeC(C_WHITE, 0.5f));
     text("page " + std::to_string(histPage + 1) + " of " + std::to_string(pages), tx + tw - 24, 148, 18, fadeC(C_WHITE, 0.5f), 2);
     if (ui.in.back) go(SC_MAIN);
     return act;
@@ -625,10 +641,11 @@ MenuAct Menu::over(Game &g) {
                                                    {"Bosses defeated", std::to_string(g.bossKills)},
                                                    {"Best multiplier", "x" + std::to_string(g.maxMult)},
                                                    {"Hit rate", std::to_string((int)acc) + "%"},
-                                                   {"Time survived", clockTime((int)g.playTime)}};
-    for (int i = 0; i < 6; i++) {
-        text(stats[i].first, VW / 2.f - 20, 284 + i * 34.f, 22, fadeC(C_WHITE, 0.6f), 2);
-        text(stats[i].second, VW / 2.f + 20, 284 + i * 34.f, 22, C_CYAN);
+                                                   {"Time survived", clockTime((int)g.playTime)},
+                                                   {"Difficulty", g.D().name}};
+    for (int i = 0; i < 7; i++) {
+        text(stats[i].first, VW / 2.f - 20, 280 + i * 31.f, 22, fadeC(C_WHITE, 0.6f), 2);
+        text(stats[i].second, VW / 2.f + 20, 280 + i * 31.f, 22, i == 6 ? g.D().col : C_CYAN);
     }
     bool ready = g.overScreenT > 1.0f;  // a stray tap from the fight can't skip this screen
     MenuAct act = MA_NONE;

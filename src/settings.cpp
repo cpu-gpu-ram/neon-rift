@@ -27,6 +27,7 @@ void Settings::load() {
         else if (k == "fullscreen") fullscreen = v != 0;
         else if (k == "touch_size") touchSize = in(0, 2);
         else if (k == "left_handed") leftHanded = v != 0;
+        else if (k == "difficulty") difficulty = in(0, 4);
     }
 }
 
@@ -35,7 +36,7 @@ void Settings::save() const {
     std::ofstream f(path);
     f << "master=" << master << "\nmusic=" << music << "\nsfx=" << sfx << "\nshake=" << shake << "\nbloom=" << bloom
       << "\nflashes=" << flashes << "\nfps=" << showFps << "\nfullscreen=" << fullscreen << "\ntouch_size=" << touchSize
-      << "\nleft_handed=" << leftHanded << "\n";
+      << "\nleft_handed=" << leftHanded << "\ndifficulty=" << difficulty << "\n";
 }
 
 void Settings::reset() {
@@ -63,6 +64,8 @@ void History::load() {
         int q = 0;
         if (ss >> r.when >> r.score >> r.wave >> r.kills >> r.seconds >> r.maxMult >> r.accuracy >> r.bosses >> q) {
             r.quit = q != 0;
+            int d;
+            if (ss >> d) r.diff = std::max(0, std::min(4, d));
             runs.push_back(r);
         }
     }
@@ -77,12 +80,12 @@ void History::add(const RunRecord &r) {
         std::ofstream f(path);
         for (auto &x : runs)
             f << x.when << " " << x.score << " " << x.wave << " " << x.kills << " " << x.seconds << " " << x.maxMult << " "
-              << x.accuracy << " " << x.bosses << " " << x.quit << "\n";
+              << x.accuracy << " " << x.bosses << " " << x.quit << " " << x.diff << "\n";
         return;
     }
     std::ofstream f(path, std::ios::app);
     f << r.when << " " << r.score << " " << r.wave << " " << r.kills << " " << r.seconds << " " << r.maxMult << " " << r.accuracy
-      << " " << r.bosses << " " << r.quit << "\n";
+      << " " << r.bosses << " " << r.quit << " " << r.diff << "\n";
 }
 
 // ----------------------------------------------------------------- benchmark

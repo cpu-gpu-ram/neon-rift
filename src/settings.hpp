@@ -12,6 +12,7 @@ struct Settings {
     bool fullscreen = true;               // desktop only
     int touchSize = 1;                    // 0 small, 1 medium, 2 large
     bool leftHanded = false;              // touch: move stick on the right, aim on the left
+    int difficulty = 1;                   // 0..4, see DIFFS in game.hpp
 
     std::string path;
     void load();
@@ -27,6 +28,7 @@ struct RunRecord {
     long long score = 0;
     int wave = 0, kills = 0, seconds = 0, maxMult = 1, accuracy = 0, bosses = 0;
     bool quit = false;  // left from the pause menu rather than losing every life
+    int diff = 1;       // difficulty tier (older history files have no column: normal)
 };
 
 struct History {

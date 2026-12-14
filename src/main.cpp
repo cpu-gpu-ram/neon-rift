@@ -23,6 +23,7 @@ struct Options {
     int startWave = 1, width = 1280, height = 720;
     std::string shots, iconDir;
     unsigned seed = 0;
+    int diff = -1;  // --diff: overrides the saved difficulty (0-based here)
 };
 
 static Options parseArgs(int argc, char **argv) {
@@ -41,9 +42,10 @@ static Options parseArgs(int argc, char **argv) {
         } else if (a == "--wave" && more) o.startWave = std::max(1, atoi(argv[++i]));
         else if (a == "--shots" && more) o.shots = argv[++i];
         else if (a == "--seed" && more) o.seed = (unsigned)atoi(argv[++i]);
+        else if (a == "--diff" && more) o.diff = std::max(1, std::min(5, atoi(argv[++i]))) - 1;
         else if (a == "--make-icons" && more) o.iconDir = argv[++i];
         else if (a == "--help" || a == "-h") {
-            printf("neon_rift [--touch] [--windowed] [--size WxH] [--autotest SECONDS] [--god] [--wave N] [--shots DIR] [--seed N]\n"
+            printf("neon_rift [--touch] [--windowed] [--size WxH] [--autotest SECONDS] [--god] [--wave N] [--shots DIR] [--seed N] [--diff 1-5]\n"
                    "          [--bench] [--make-icons DIR]\n");
             exit(0);
         }
@@ -94,6 +96,7 @@ static RunRecord runRecord(const Game &g, bool quit) {
     r.accuracy = g.shotsFired ? (int)(100.f * std::min(1.f, g.shotsHit / (float)(g.shotsFired * std::max(1, g.pl.wlevel)))) : 0;
     r.bosses = g.bossKills;
     r.quit = quit;
+    r.diff = g.diff;
     return r;
 }
 
@@ -122,6 +125,7 @@ int main(int argc, char **argv) {
     Settings set;
     set.path = dataDir() + "neon_rift_settings" + suffix + ".txt";
     set.load();
+    if (opt.diff >= 0) set.difficulty = opt.diff;
     History hist;
     hist.path = dataDir() + "neon_rift_history" + suffix + ".txt";
     hist.load();
@@ -195,10 +199,12 @@ int main(int argc, char **argv) {
     int frames = 0, deaths = 0, games = 1, maxWave = 0, maxEnemies = 0, maxParts = 0, maxEB = 0, menuStep = 0;
     int bossShots[B_COUNT] = {};
     int touchFireFrames = 0, touchMoveFrames = 0, touchDashes = 0, stalls = 0;
-    bool upgradeShot = false, overShot = false, nanFail = false, wasAlive = true, pauseShot = false;
+    bool upgradeShot = false, overShot = false, nanFail = false, diffFail = false, wasAlive = true, pauseShot = false;
     double frameAccum = 0, prevTime = GetTime();
     if (!opt.shots.empty()) MakeDirectory(opt.shots.c_str());
-    if (test) printf("autotest: %.0f s simulated, god=%d, touch=%d, start wave %d\n", opt.autotest, opt.god, g.touchUI, opt.startWave);
+    if (test)
+        printf("autotest: %.0f s simulated, god=%d, touch=%d, start wave %d, difficulty %d %s (lives %d)\n", opt.autotest, opt.god, g.touchUI,
+               opt.startWave, set.difficulty + 1, DIFFS[set.difficulty].name, DIFFS[set.difficulty].lives);
 
     auto shot = [&](const std::string &name) {
         if (opt.shots.empty()) return;
@@ -208,6 +214,7 @@ int main(int argc, char **argv) {
     auto startBench = [&]() {
         rng.seed(777);  // same fight every time
         g.god = true;
+        g.wantDiff = DIFF_DEFAULT;  // benchmarks always use the same fight
         g.newGame(14);
         tc.reset();
         bench.start(GetTime());
@@ -236,6 +243,7 @@ int main(int argc, char **argv) {
 
     while (!quit && !WindowShouldClose()) {
         relayout();
+        g.wantDiff = set.difficulty;  // used by the next newGame()
         float rdt = test ? 1 / 60.f : std::min(GetFrameTime(), 1 / 20.f);
         if (bench.running) rdt = 1 / 60.f;  // fixed work per frame
         g.t += rdt;
@@ -498,6 +506,10 @@ int main(int argc, char **argv) {
             if (frames > 5) frameAccum += now - prevTime;
             prevTime = now;
             if (!finite2(g.pl.p)) nanFail = true;
+            if (g.state == S_PLAY && (g.diff != set.difficulty || (!g.D().extraLives && g.pl.lives > g.D().lives) || g.pl.lives > 6)) {
+                if (!diffFail) printf("  DIFFICULTY FAIL: tier %d, lives %d\n", g.diff + 1, g.pl.lives);
+                diffFail = true;
+            }
             for (auto &e : g.enemies) if (!finite2(e.p)) nanFail = true;
             for (auto &b : g.ebullets) if (!finite2(b.p)) nanFail = true;
             if (g.boss.active) {
@@ -572,12 +584,13 @@ int main(int argc, char **argv) {
         double avg = frameAccum / std::max(1, frames - 5);
         bool touchFail = g.touchUI && (touchFireFrames == 0 || touchMoveFrames == 0);
         bool stallFail = stalls > 0;
-        printf("autotest result: %s\n", nanFail ? "FAIL (non-finite position)" : touchFail ? "FAIL (touch controls produced no input)"
+        printf("autotest result: %s\n", nanFail ? "FAIL (non-finite position)" : diffFail ? "FAIL (difficulty rules broken)" : touchFail ? "FAIL (touch controls produced no input)"
                                        : stallFail ? "FAIL (a wave stalled)" : "PASS");
         printf("  simulated %.0f s over %d frames, avg frame %.2f ms (%.0f fps uncapped), render %dx%d\n", simT, frames, avg * 1000,
                avg > 0 ? 1 / avg : 0, fx.pw, fx.ph);
         printf("  furthest wave %d, current score %lld, kills %d, deaths %d, runs %d, bosses beaten this run %d\n", maxWave, g.score, g.kills,
                deaths, games, g.bossKills);
+        if (g.god) printf("  hits absorbed by god mode: %d\n", g.godHits);
         printf("  peaks: enemies %d, enemy bullets %d, particles %d\n", maxEnemies, maxEB, maxParts);
         if (g.touchUI) printf("  touch input: %d frames firing, %d frames moving, %d dashes\n", touchFireFrames, touchMoveFrames, touchDashes);
         printf("  upgrades taken:");
