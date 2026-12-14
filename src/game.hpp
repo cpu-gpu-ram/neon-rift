@@ -23,15 +23,42 @@ struct Popup { Vector2 p; std::string s; float life, max, size; Color c; };
 struct Ring { Vector2 p; float r0, r1, life, max, w; Color c; };
 struct Ghost { Vector2 p; float ang, life; };
 
+// Four bosses take turns, one every five waves: Warden, Coil, Prism, Hive. After the fourth they return as MK 2, MK 3...
+enum BossKind { B_WARDEN, B_COIL, B_PRISM, B_HIVE, B_COUNT };
+struct BossInfo { const char *name, *arrives, *style; Color col; };
+extern const BossInfo BOSSES[B_COUNT];
+
 struct Boss {
     bool active = false, dying = false, summoned = false;
+    int kind = B_WARDEN;
     Vector2 p{VW / 2.f, -140};
+    // coreHp is the boss's main health for every kind. segHp is the Warden's armour plates or the Coil's body nodes.
     float t = 0, ang = 0, coreHp = 1, coreMax = 1, segHp[6] = {}, segMax = 1, segFlash[6] = {}, flash = 0;
-    int tier = 0, pattern = 0;
+    int tier = 0, pattern = 0;  // tier: difficulty step, grows by one every boss wave
     float patT = 0, fireT = 0, spiralA = 0, dieT = 0, enter = 0, boomT = 0;
-    Vector2 segPos(int i) const { return p + dirv(ang + i * PI / 3) * 92; }
+
+    // The Coil: a serpent. body[0] is the head; nodes sit on every third body segment from 2.
+    static constexpr int BODY = 19;
+    Vector2 body[BODY] = {};
+    float heading = PI / 2, lungeT = 0, windup = 0;
+    Vector2 lungeDir{0, 1};
+    // The Prism: telegraphed laser beams and a vent window where it takes full damage.
+    struct Beam { Vector2 a; float ang, warn, life, w; bool spin; };
+    std::vector<Beam> beams;
+    float vent = 0, blinkT = 0;
+    Vector2 blinkTo{0, 0};
+    int blinks = 0;
+    // The Hive: an orbiting drone shield and lobbed mortar shells.
+    struct Drone { Vector2 p, v; float hp, a, t; int mode; };  // mode 0 orbit, 1 launched
+    std::vector<Drone> drones;
+    struct Mortar { Vector2 from, to; float t, dur; };
+    std::vector<Mortar> mortars;
+
+    Vector2 segPos(int i) const;  // Warden plate or Coil node i
+    float segRadius() const { return kind == B_COIL ? 22.f : 30.f; }
     int segsAlive() const { int n = 0; for (float h : segHp) n += h > 0; return n; }
-    bool coreOpen() const { return segsAlive() <= 3; }
+    bool coreOpen() const;      // can the main body be damaged right now
+    float health() const;       // 0..1 for the HUD bar
 };
 
 struct Player {
@@ -131,6 +158,17 @@ struct Game {
     void updateBoss(float dt);
     // returns true if the bullet was consumed
     bool bulletVsBoss(Bullet &bu);
+    void bombBoss();
+    void killBoss();
+    void bossWarden(float dt);
+    void bossCoil(float dt);
+    void bossPrism(float dt);
+    void bossHive(float dt);
+    void drawWarden();
+    void drawCoil();
+    void drawPrism();
+    void drawHive();
+    int bossKills = 0;
 
     // ---------------------------------------------------------- combat
     void hitPlayer();
@@ -159,9 +197,6 @@ struct Game {
     void drawHUD();
     void drawCrosshair();
     void dim(float a);
-    void drawTitle();
     Rectangle cardRect(int i);
     void drawUpgrade();
-    void drawOver();
-    void drawPause();
 };

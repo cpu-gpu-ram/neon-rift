@@ -1,6 +1,7 @@
 #include "audio.hpp"
 
 #include <functional>
+#include <thread>
 
 float gSfxVol = 0.8f;
 bool gAudio = false;
@@ -117,89 +118,312 @@ void buildSfx() {
     snd.deflect = makeSfx(synth(0.05f, [&](float t, float u) { return sinf(2 * PI * 2600 * t) * 0.12f * (1 - u); }), 4);
 }
 
-// procedural music: three pre-rendered layers mixed live by an audio callback
-static std::vector<float> mDr, mBa, mAr;
-static size_t mPos = 0;
+// ---------------------------------------------------------------- music
+// Eight pre-rendered tracks: four for normal play (the game moves to another one every couple of loops)
+// and one theme per boss. Each track has three layers (drums, bass, lead) that the game mixes by state.
+// The audio callback plays one track and crossfades to another when the mood changes (a boss arrives
+// or dies). Track 0 is rendered at startup; the rest render on a background thread.
+
+namespace {
+
+struct Style {
+    int step;       // samples per 16th note (sets the tempo)
+    int roots[8];   // bass note of each bar (MIDI)
+    int third[8];   // 3 minor, 4 major, 5 suspended
+    int drums;      // 0 four-on-the-floor, 1 breakbeat, 2 half-time, 3 driving with toms
+    int bass;       // 0 octave eighths, 1 offbeat, 2 rolling sixteenths, 3 long notes with slides
+    int lead;       // 0 rising arpeggio, 1 down-up pluck, 2 sparse bells, 3 saw riff
+    int octave;     // lead octave above the root
+    int riff[16];   // semitones above the root for lead style 3, -1 rests
+};
+
+// 44100 / (bpm / 60 * 4)
+const Style STYLES[MUSIC_TRACKS] = {
+    // normal play
+    {5168, {45, 41, 48, 43, 45, 41, 43, 40}, {3, 4, 4, 4, 3, 4, 4, 4}, 0, 0, 0, 24, {}},  // Am F C G, the original
+    {5168, {38, 46, 41, 48, 38, 46, 43, 45}, {3, 4, 4, 4, 3, 4, 3, 4}, 1, 1, 1, 24, {}},  // Dm Bb F C, breakbeat
+    {5168, {40, 48, 43, 38, 40, 48, 43, 47}, {3, 4, 4, 4, 3, 4, 4, 3}, 0, 2, 0, 31, {}},  // Em C G D, rolling bass
+    {5168, {41, 43, 45, 45, 41, 43, 40, 40}, {4, 4, 3, 3, 4, 4, 4, 4}, 2, 3, 2, 24, {}},  // half-time breakdown
+    // boss themes
+    {4725, {45, 46, 45, 43, 45, 46, 48, 46}, {3, 3, 3, 3, 3, 3, 3, 3}, 3, 2, 3, 12,  // Warden, 140 bpm phrygian
+     {0, -1, 0, 1, -1, 0, 7, -1, 6, -1, 5, -1, 3, -1, 1, -1}},
+    {4410, {40, 40, 43, 41, 40, 40, 38, 39}, {3, 3, 4, 3, 3, 3, 4, 5}, 1, 3, 3, 12,  // Coil, 150 bpm slithering
+     {0, 3, -1, 5, 6, -1, 7, -1, 10, -1, 7, 6, -1, 5, 3, -1}},
+    {5512, {44, 47, 44, 49, 44, 47, 42, 41}, {4, 4, 4, 4, 4, 4, 4, 4}, 2, 3, 2, 31, {}},  // Prism, 120 bpm eerie
+    {4134, {42, 42, 45, 44, 42, 42, 47, 46}, {3, 3, 3, 4, 3, 3, 4, 3}, 3, 2, 0, 24, {}},  // Hive, 160 bpm frantic
+};
+
+struct Track {
+    std::vector<short> dr, ba, le;
+    std::atomic<bool> ready{false};
+};
+Track tracks[MUSIC_TRACKS];
+std::thread renderThread;
+
+float mtof(float m) { return 440.f * powf(2.f, (m - 69.f) / 12.f); }
+
+// Band-limited step correction for saw and square waves, so high notes don't alias into a buzz.
+float polyblep(float ph, float dt) {
+    if (ph < dt) { ph /= dt; return ph + ph - ph * ph - 1; }
+    if (ph > 1 - dt) { ph = (ph - 1) / dt; return ph * ph + ph + ph + 1; }
+    return 0;
+}
+float saw(float ph, float dt) { return 2 * ph - 1 - polyblep(ph, dt); }
+float square(float ph, float dt, float pw) {
+    float ph2 = fmodf(ph + 1 - pw, 1.f);
+    return (ph < pw ? 1.f : -1.f) + polyblep(ph, dt) - polyblep(ph2, dt);
+}
+
+void renderTrack(int idx) {
+    const Style &S = STYLES[idx];
+    const int STEPS = 128;  // 8 bars of 16ths
+    const size_t N = (size_t)S.step * STEPS;
+    std::vector<float> dr(N, 0), ba(N, 0), le(N, 0);
+    std::mt19937 r(1000u + idx);  // own generator: never touches the game's random sequence
+    auto noise = [&]() { return std::uniform_real_distribution<float>(-1, 1)(r); };
+    const float stepSec = S.step / (float)SR;
+    // Every note fades out over its last 4 ms, so no note ends on a jump (that was the clicking).
+    auto add = [&](std::vector<float> &b, size_t st, float dur, const std::function<float(float)> &f) {
+        int n = (int)(dur * SR), fade = SR / 250;
+        for (int i = 0; i < n; i++) {
+            float g = i > n - fade ? (n - i) / (float)fade : 1.f;
+            b[(st + i) % N] += f(i / (float)SR) * g;
+        }
+    };
+    auto kick = [&](size_t st, float amp) {
+        add(dr, st, 0.35f, [amp](float t) {
+            float p = 45 * t + 110.f / 30.f * (1 - expf(-30 * t));
+            return sinf(2 * PI * p) * expf(-t * 7) * 0.95f * amp;
+        });
+    };
+    auto snare = [&](size_t st, float amp) {
+        add(dr, st, 0.22f, [&, amp](float t) { return (noise() * expf(-t * 20) * 0.32f + sinf(2 * PI * 185 * t) * expf(-t * 28) * 0.25f) * amp; });
+    };
+    auto hat = [&](size_t st, float amp, float decay) {
+        add(dr, st, 0.06f, [&, amp, decay](float t) { return noise() * expf(-t * decay) * amp; });
+    };
+    auto tom = [&](size_t st, float f0) {
+        add(dr, st, 0.3f, [f0](float t) { return sinf(2 * PI * f0 * t * (1 - t)) * expf(-t * 9) * 0.5f; });
+    };
+
+    for (int bar = 0; bar < 8; bar++) {
+        int root = S.roots[bar], th = S.third[bar];
+        int tones[8] = {0, th, 7, 12, 12 + th, 19, 24, 19};
+        int nextRoot = S.roots[(bar + 1) % 8];
+        for (int s = 0; s < 16; s++) {
+            size_t st = (size_t)(bar * 16 + s) * S.step;
+            // ----- drums
+            switch (S.drums) {
+                case 0:
+                    if (s % 4 == 0 || (bar % 4 == 3 && s == 14)) kick(st, 1);
+                    if (s == 4 || s == 12) snare(st, 1);
+                    if (s % 2 == 0 && s % 4 != 0) hat(st, 0.15f, 80);
+                    else if (s % 2 == 1) hat(st, 0.06f, 120);
+                    break;
+                case 1:
+                    if (s == 0 || s == 10 || (s == 7 && bar % 2 == 1)) kick(st, 1);
+                    if (s == 4 || s == 12 || (s == 15 && bar % 2 == 1)) snare(st, s == 15 ? 0.5f : 1);
+                    hat(st, s % 2 ? 0.05f : 0.12f, 100);
+                    break;
+                case 2:
+                    if (s == 0 || (s == 11 && bar % 2 == 0)) kick(st, 0.9f);
+                    if (s == 8) snare(st, 1);
+                    if (s % 4 == 2) hat(st, 0.1f, 60);
+                    break;
+                case 3:
+                    if (s % 4 == 0 || s == 14) kick(st, 1);
+                    if (s == 4 || s == 12) snare(st, 1);
+                    hat(st, s % 4 == 2 ? 0.16f : 0.07f, 110);
+                    if (bar % 2 == 1 && s >= 12) tom(st, 180.f - (s - 12) * 25);
+                    break;
+            }
+            // ----- bass
+            auto bassNote = [&](float midi, float dur, float slideTo) {
+                float y = 0, ph = 0;
+                add(ba, st, dur, [=](float t) mutable {
+                    float f = mtof(slideTo > 0 && t > dur * 0.7f ? lerpf(midi, slideTo, (t - dur * 0.7f) / (dur * 0.3f)) : midi);
+                    float dt = f / SR;
+                    ph = fmodf(ph + dt, 1.f);
+                    float k = 0.05f + 0.3f * expf(-t * 20);
+                    y += (saw(ph, dt) - y) * k;
+                    return y * 0.45f * expf(-t * 3) * std::min(1.f, t * 400);
+                });
+            };
+            switch (S.bass) {
+                case 0: if (s % 2 == 0) bassNote((float)(root + ((s / 2) % 2 ? 12 : 0)), stepSec * 1.9f, 0); break;
+                case 1: if (s % 4 == 2) bassNote((float)root, stepSec * 1.8f, 0); else if (s == 15) bassNote((float)(root + 12), stepSec * 0.9f, 0); break;
+                case 2: bassNote((float)(root + (s % 4 == 3 ? 12 : 0)), stepSec * 0.95f, 0); break;
+                case 3:
+                    if (s == 0) bassNote((float)root, stepSec * 7.8f, 0);
+                    if (s == 8) bassNote((float)(root + 7), stepSec * 7.8f, (float)nextRoot);
+                    break;
+            }
+            // ----- lead
+            auto pluck = [&](float midi, float dur, float amp, int wave) {
+                float f = mtof(midi), dt = f / SR, ph = 0, y = 0;
+                add(le, st, dur, [=](float t) mutable {
+                    ph = fmodf(ph + dt, 1.f);
+                    float v;
+                    if (wave == 0) v = square(ph, dt, 0.25f);
+                    else if (wave == 1) v = sinf(2 * PI * ph) + 0.4f * sinf(2 * PI * 3.01f * f * t) * expf(-t * 6);  // bell
+                    else { y += (saw(ph, dt) - y) * 0.25f; v = y; }
+                    return v * amp * std::min(1.f, t * 300);
+                });
+            };
+            switch (S.lead) {
+                case 0: {
+                    float m = (float)(root + S.octave + tones[s % 8]);
+                    add(le, st, 0.18f, [&, m](float t) {
+                        float f = mtof(m), dt = f / SR;
+                        return square(fmodf(t * f, 1.f), dt, 0.25f) * 0.1f * expf(-t * 16) * std::min(1.f, t * 300);
+                    });
+                } break;
+                case 1: {
+                    static const int ord[8] = {6, 4, 3, 1, 0, 2, 3, 5};
+                    float m = (float)(root + S.octave + tones[ord[s % 8]]);
+                    add(le, st, 0.2f, [&, m](float t) {
+                        float f = mtof(m), dt = f / SR;
+                        return square(fmodf(t * f, 1.f), dt, 0.5f) * 0.09f * expf(-t * 14) * std::min(1.f, t * 300);
+                    });
+                } break;
+                case 2:
+                    if (s % 3 == 0) pluck((float)(root + S.octave + tones[(s / 3 + bar) % 8]), 0.9f, 0.09f * 1.0f, 1);
+                    // the decay is part of the bell shape
+                    break;
+                case 3:
+                    if (S.riff[s] >= 0) pluck((float)(root + S.octave + 12 + S.riff[s]), stepSec * 1.6f, 0.11f, 2);
+                    break;
+            }
+        }
+    }
+    // dotted-eighth echo on the lead (two passes so the loop seam echoes too)
+    size_t D = (size_t)S.step * 3;
+    std::vector<float> wet = le;
+    for (size_t k = 0; k < 2 * N; k++) {
+        size_t i = k % N;
+        wet[i] = le[i] + wet[(i + N - D) % N] * 0.38f;
+    }
+    le.swap(wet);
+    float peak = 0.001f;
+    for (size_t i = 0; i < N; i++) peak = std::max(peak, fabsf(dr[i] + ba[i] + le[i]));
+    float g = 0.9f / peak * 32767.f;
+    Track &T = tracks[idx];
+    T.dr.resize(N); T.ba.resize(N); T.le.resize(N);
+    for (size_t i = 0; i < N; i++) {
+        T.dr[i] = (short)clampf(dr[i] * g, -32767, 32767);
+        T.ba[i] = (short)clampf(ba[i] * g, -32767, 32767);
+        T.le[i] = (short)clampf(le[i] * g, -32767, 32767);
+    }
+    T.ready.store(true, std::memory_order_release);
+}
+
+// ---- playback (audio thread)
+struct Deck {
+    int track = 0;
+    size_t pos = 0;
+    int loops = 0;
+};
+Deck deckA, deckB;
+int curMood = -1;  // -1 normal, otherwise the boss kind
+bool fading = false;
+float fadeK = 0;
+float cDr = 0, cBa = 0, cAr = 0;
+unsigned musicRng = 12345;
+
+int pickNormal(int avoid) {
+    int ready[4], n = 0;
+    for (int i = 0; i < 4; i++)
+        if (i != avoid && tracks[i].ready.load(std::memory_order_acquire)) ready[n++] = i;
+    if (n == 0) return avoid >= 0 ? avoid : 0;
+    musicRng = musicRng * 1664525u + 1013904223u;
+    return ready[(musicRng >> 16) % n];
+}
+
+float deckSample(Deck &d, int mood) {
+    Track &T = tracks[d.track];
+    size_t N = T.ba.size();
+    if (N == 0) return 0;
+    float s = (T.dr[d.pos] * cDr + T.ba[d.pos] * cBa + T.le[d.pos] * cAr) * (1 / 32767.f);
+    if (++d.pos >= N) {
+        d.pos = 0;
+        d.loops++;
+        // normal play: move on to another track every two loops (8 bars each, about 30 s at 128 bpm)
+        if (mood < 0 && d.loops >= 2) {
+            d.track = pickNormal(d.track);
+            d.loops = 0;
+        }
+    }
+    return s;
+}
+
+}  // namespace
+
 std::atomic<float> gDr{0.f}, gBa{0.8f}, gAr{1.f}, gMusicVol{0.5f};
-static float cDr = 0, cBa = 0, cAr = 0;
+std::atomic<int> gMood{-1};
 
 void musicCallback(void *buffer, unsigned int frames) {
     short *out = (short *)buffer;
-    size_t N = mBa.size();
-    if (N == 0) { memset(buffer, 0, frames * sizeof(short)); return; }
+    if (!tracks[0].ready.load(std::memory_order_acquire)) { memset(buffer, 0, frames * sizeof(short)); return; }
     float td = gDr.load(std::memory_order_relaxed), tb = gBa.load(std::memory_order_relaxed);
     float ta = gAr.load(std::memory_order_relaxed), mv = gMusicVol.load(std::memory_order_relaxed);
+    int want = gMood.load(std::memory_order_relaxed);
+    if (want != curMood && !fading) {
+        int t = want < 0 ? pickNormal(-1) : 4 + want;
+        if (tracks[t].ready.load(std::memory_order_acquire)) {
+            deckB = Deck{t, 0, 0};
+            fading = true;
+            fadeK = 0;
+            curMood = want;
+        }
+    }
+    const float fadeStep = 1.f / (1.5f * SR);  // 1.5 s crossfade
     for (unsigned int i = 0; i < frames; i++) {
         cDr += (td - cDr) * 0.0004f;
         cBa += (tb - cBa) * 0.0004f;
         cAr += (ta - cAr) * 0.0004f;
-        float s = (mDr[mPos] * cDr + mBa[mPos] * cBa + mAr[mPos] * cAr) * mv;
-        out[i] = (short)(clampf(s, -1, 1) * 30000);
-        if (++mPos >= N) mPos = 0;
+        float s = deckSample(deckA, fading ? -2 : curMood);
+        if (fading) {
+            float k = fadeK;
+            s = s * cosf(k * PI / 2) + deckSample(deckB, curMood) * sinf(k * PI / 2);  // equal-power crossfade
+            fadeK += fadeStep;
+            if (fadeK >= 1) { deckA = deckB; fading = false; }
+        }
+        out[i] = (short)(clampf(s * mv, -1, 1) * 30000);
     }
 }
 
 void buildMusic() {
-    const int STEP = 5168, STEPS = 128;  // 16th notes at ~128 bpm, 8 bars
-    const size_t N = (size_t)STEP * STEPS;
-    mDr.assign(N, 0); mBa.assign(N, 0); mAr.assign(N, 0);
-    auto mtof = [](float m) { return 440.f * powf(2.f, (m - 69.f) / 12.f); };
-    const int roots[8] = {45, 41, 48, 43, 45, 41, 43, 40};  // Am F C G Am F G E
-    const int third[8] = {3, 4, 4, 4, 3, 4, 4, 4};
-    auto add = [&](std::vector<float> &b, size_t st, float dur, const std::function<float(float)> &f) {
-        int n = (int)(dur * SR);
-        for (int i = 0; i < n; i++) b[(st + i) % N] += f(i / (float)SR);
-    };
-    for (int bar = 0; bar < 8; bar++) {
-        int r = roots[bar];
-        int tones[8] = {0, third[bar], 7, 12, 12 + third[bar], 19, 24, 19};
-        for (int s = 0; s < 16; s++) {
-            size_t st = (size_t)(bar * 16 + s) * STEP;
-            if (s % 4 == 0 || (bar % 4 == 3 && s == 14))
-                add(mDr, st, 0.35f, [](float t) {
-                    float p = 45 * t + 110.f / 30.f * (1 - expf(-30 * t));
-                    return sinf(2 * PI * p) * expf(-t * 7) * 0.95f;
-                });
-            if (s == 4 || s == 12)
-                add(mDr, st, 0.2f, [](float t) {
-                    return frand(-1, 1) * expf(-t * 20) * 0.32f + sinf(2 * PI * 185 * t) * expf(-t * 28) * 0.25f;
-                });
-            if (s % 2 == 0 && s % 4 != 0)
-                add(mDr, st, 0.06f, [](float t) { return frand(-1, 1) * expf(-t * 80) * 0.15f; });
-            else if (s % 2 == 1)
-                add(mDr, st, 0.04f, [](float t) { return frand(-1, 1) * expf(-t * 120) * 0.06f; });
-            if (s % 2 == 0) {
-                float f = mtof((float)(r + ((s / 2) % 2 ? 12 : 0)));
-                float y = 0;
-                add(mBa, st, 0.22f, [&](float t) {
-                    float saw = 2 * fmodf(t * f, 1.f) - 1;
-                    float k = 0.05f + 0.3f * expf(-t * 20);
-                    y += (saw - y) * k;
-                    return y * 0.45f * expf(-t * 4) * std::min(1.f, t * 400);
-                });
-            }
-            {
-                float f = mtof((float)(r + 24 + tones[s % 8]));
-                add(mAr, st, 0.18f, [&](float t) {
-                    float sq = fmodf(t * f, 1.f) < 0.25f ? 1.f : -1.f;
-                    return sq * 0.1f * expf(-t * 16) * std::min(1.f, t * 300);
-                });
-            }
-        }
-    }
-    // dotted-eighth echo on the arpeggio (two passes so the loop seam echoes too)
-    size_t D = (size_t)STEP * 3;
-    std::vector<float> wet = mAr;
-    for (size_t k = 0; k < 2 * N; k++) {
-        size_t i = k % N;
-        wet[i] = mAr[i] + wet[(i + N - D) % N] * 0.38f;
-    }
-    mAr.swap(wet);
-    float peak = 0.001f;
-    for (size_t i = 0; i < N; i++) peak = std::max(peak, fabsf(mDr[i] + mBa[i] + mAr[i]));
-    float g = 0.9f / peak;
-    for (size_t i = 0; i < N; i++) { mDr[i] *= g; mBa[i] *= g; mAr[i] *= g; }
+    renderTrack(0);  // the title track, needed right away
+    renderThread = std::thread([] {
+        // boss themes before the extra normal tracks: wave 5 can come within a minute
+        for (int i : {4, 5, 6, 7, 1, 2, 3}) renderTrack(i);
+    });
 }
+
+void unloadMusic() {
+    if (renderThread.joinable()) renderThread.join();
+}
+
+// Soft limiter on the final mix (music + every sound effect): when a lot happens at once the sum would
+// clip and crackle. Fast attack, slow release, plus a gentle saturation curve for whatever still peaks.
+static float limGain = 1;
+static void limiter(void *buffer, unsigned int frames) {
+    float *s = (float *)buffer;
+    const float release = 1.f / (0.15f * SR);
+    for (unsigned int i = 0; i < frames; i++) {
+        float l = s[2 * i], r = s[2 * i + 1];
+        float peak = std::max(fabsf(l), fabsf(r));
+        float want = peak > 0.9f ? 0.9f / peak : 1.f;
+        limGain = want < limGain ? want : std::min(1.f, limGain + release);
+        l *= limGain;
+        r *= limGain;
+        s[2 * i] = tanhf(l * 1.1f) / tanhf(1.1f);
+        s[2 * i + 1] = tanhf(r * 1.1f) / tanhf(1.1f);
+    }
+}
+
+void attachLimiter() { AttachAudioMixedProcessor(limiter); }
+void detachLimiter() { DetachAudioMixedProcessor(limiter); }
 
 void unloadSfx() {
     for (Sfx *s : {&snd.shoot, &snd.hit, &snd.explode, &snd.bigboom, &snd.pickup, &snd.power, &snd.dash, &snd.hurt, &snd.bomb,

@@ -7,3 +7,4 @@
 # local data and test output
 neon_rift_scores*.txt
 /shots/
+/memory.txt

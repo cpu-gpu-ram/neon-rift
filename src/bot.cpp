@@ -8,11 +8,19 @@ Input botInput(Game &g, float &dashWait) {
     if (!p.alive) return in;
     Vector2 target = p.p + V(1, 0);
     float bd = 1e18f;
+    const Enemy *te = nullptr;
     for (auto &e : g.enemies)
         if (!e.dead && e.spawn <= 0) {
             float d = dist2(e.p, p.p);
-            if (d < bd) { bd = d; target = e.p; }
+            if (d < bd) { bd = d; target = e.p; te = &e; }
         }
+    // lead the shot: aim where the enemy will be when the bullet (980 units/s) arrives.
+    // Aiming at where it is now made the bot orbit a fast Seeker forever, missing every shot.
+    if (te) {
+        Vector2 aimAt = te->p;
+        for (int k = 0; k < 2; k++) aimAt = te->p + te->v * (dist(aimAt, p.p) / 980.f);
+        target = aimAt;
+    }
     if (g.boss.active && !g.boss.dying && g.boss.enter <= 0) {
         int best = -1; float sd = 1e18f;
         for (int i = 0; i < 6; i++)
@@ -23,10 +31,13 @@ Input botInput(Game &g, float &dashWait) {
     in.aim = norm(target - p.p);
     in.fire = true;
     Vector2 mv = (V(VW / 2.f, VH / 2.f + 120) - p.p) * 0.004f;
+    // with only a straggler or two left, close in instead of keeping a wide berth
+    int left = g.activeEnemies();
+    float keep = left <= 2 && !g.boss.active ? 110.f : 240.f;
     for (auto &e : g.enemies) {
         if (e.dead) continue;
         Vector2 d = p.p - e.p;
-        float l = len(d), R = e.type == E_WELL ? 460.f : 240.f;
+        float l = len(d), R = e.type == E_WELL ? 460.f : keep;
         if (l < R && l > 0.1f) mv += d * ((1 - l / R) * (e.type == E_WELL ? 3.f : 1.6f) / l);
     }
     int close = 0;

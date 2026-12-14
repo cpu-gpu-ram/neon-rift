@@ -2,8 +2,9 @@
 
 #include "platform.hpp"
 
-Font gFont;
+Font gFont, gFontBig;
 bool gFontOwned = false;
+float gTextScale = 1;
 
 void loadFont() {
     std::vector<std::string> cands = {assetPath("fonts/NotoSans-Bold.ttf")};
@@ -13,25 +14,37 @@ void loadFont() {
             cands.push_back(c);
     for (const std::string &c : cands) {
         if (!isAndroid() && !FileExists(c.c_str())) continue;  // Android assets live inside the APK, FileExists can't see them
-        Font f = LoadFontEx(c.c_str(), 96, nullptr, 0);
+        Font f = LoadFontEx(c.c_str(), 48, nullptr, 0);
         if (f.glyphCount > 0 && f.texture.id != 0) {
             gFont = f;
+            gFontBig = LoadFontEx(c.c_str(), 160, nullptr, 0);
+            if (gFontBig.glyphCount == 0) gFontBig = gFont;
             gFontOwned = true;
-            GenTextureMipmaps(&gFont.texture);
-            SetTextureFilter(gFont.texture, TEXTURE_FILTER_TRILINEAR);
+            for (Font *ft : {&gFont, &gFontBig}) {
+                GenTextureMipmaps(&ft->texture);
+                SetTextureFilter(ft->texture, TEXTURE_FILTER_BILINEAR);  // with mipmaps: sharp, no trilinear blur
+            }
             return;
         }
     }
-    gFont = GetFontDefault();
+    gFont = gFontBig = GetFontDefault();
+}
+
+void unloadFont() {
+    if (!gFontOwned) return;
+    if (gFontBig.texture.id != gFont.texture.id) UnloadFont(gFontBig);
+    UnloadFont(gFont);
+    gFontOwned = false;
 }
 
 // align: 0 left, 1 centre, 2 right
 void text(const std::string &s, float x, float y, float size, Color c, int align) {
     float sp = size * 0.04f;
-    Vector2 m = MeasureTextEx(gFont, s.c_str(), size, sp);
+    const Font &f = size * gTextScale > 44 ? gFontBig : gFont;  // the small atlas is 48 px: use it only when shrinking
+    Vector2 m = MeasureTextEx(f, s.c_str(), size, sp);
     if (align == 1) x -= m.x / 2;
     if (align == 2) x -= m.x;
-    DrawTextEx(gFont, s.c_str(), V(x, y), size, sp, c);
+    DrawTextEx(f, s.c_str(), V(x, y), size, sp, c);
 }
 
 // --------------------------------------------------------------- drawing ---
@@ -86,12 +99,13 @@ static const char *FS_COMP = R"(
 uniform sampler2D bloom;
 uniform float aberr;
 uniform float flash;
+uniform float bloomStr;
 void main() {
   vec2 uv = fragTexCoord;
   vec2 d = uv - 0.5;
   float a = aberr + 0.0012;
   vec3 col = vec3(TEX(texture0, uv + d * a).r, TEX(texture0, uv).g, TEX(texture0, uv - d * a).b);
-  col += TEX(bloom, uv).rgb * 1.7;
+  col += TEX(bloom, uv).rgb * bloomStr;
   float vig = smoothstep(1.05, 0.35, length(d * vec2(1.0, 0.85)) * 1.25);
   col *= mix(0.5, 1.0, vig);
   col *= 0.965 + 0.035 * sin(uv.y * 1440.0);
@@ -99,7 +113,18 @@ void main() {
   FRAG = vec4(min(col, vec3(1.0)), 1.0);
 })";
 
-void PostFX::init() {
+Camera2D PostFX::camera(Vector2 shake, float rot) const {
+    Camera2D c{};
+    c.zoom = rs;
+    c.offset = shake * rs;
+    c.rotation = rot;
+    return c;
+}
+
+void PostFX::init(float renderScale) {
+    rs = renderScale;
+    pw = (int)lroundf(VW * rs);
+    ph = (int)lroundf(VH * rs);
     bright = LoadShaderFromMemory(nullptr, shaderSrc(FS_BRIGHT).c_str());
     blur = LoadShaderFromMemory(nullptr, shaderSrc(FS_BLUR).c_str());
     comp = LoadShaderFromMemory(nullptr, shaderSrc(FS_COMP).c_str());
@@ -107,10 +132,11 @@ void PostFX::init() {
     locBloom = GetShaderLocation(comp, "bloom");
     locAberr = GetShaderLocation(comp, "aberr");
     locFlash = GetShaderLocation(comp, "flash");
-    scene = LoadRenderTexture(VW, VH);
-    bloomA = LoadRenderTexture(VW / 2, VH / 2);
+    locBloomStr = GetShaderLocation(comp, "bloomStr");
+    scene = LoadRenderTexture(pw, ph);
+    bloomA = LoadRenderTexture(VW / 2, VH / 2);  // bloom is a blur anyway: half the game space is plenty
     bloomB = LoadRenderTexture(VW / 2, VH / 2);
-    out = LoadRenderTexture(VW, VH);
+    out = LoadRenderTexture(pw, ph);
     for (RenderTexture2D *r : {&scene, &bloomA, &bloomB, &out}) SetTextureFilter(r->texture, TEXTURE_FILTER_BILINEAR);
 }
 
@@ -126,17 +152,20 @@ void PostFX::beginScene() {
     ClearBackground(C_BG);
 }
 
-void PostFX::endScene(float aberr, float flash) {
+void PostFX::endScene(float aberr, float flash, int bloomLevel) {
     EndTextureMode();
     // render textures are stored upside down; every copy uses a negative source height to keep one orientation
-    Rectangle srcFull = {0, 0, (float)VW, -(float)VH}, srcHalf = {0, 0, VW / 2.f, -VH / 2.f};
+    Rectangle srcFull = {0, 0, (float)pw, -(float)ph}, srcHalf = {0, 0, VW / 2.f, -VH / 2.f};
     BeginTextureMode(bloomA);
     ClearBackground(BLACK);
-    BeginShaderMode(bright);
-    DrawTexturePro(scene.texture, srcFull, {0, 0, VW / 2.f, VH / 2.f}, V(0, 0), 0, WHITE);
-    EndShaderMode();
+    if (bloomLevel > 0) {
+        BeginShaderMode(bright);
+        DrawTexturePro(scene.texture, srcFull, {0, 0, VW / 2.f, VH / 2.f}, V(0, 0), 0, WHITE);
+        EndShaderMode();
+    }
     EndTextureMode();
-    for (int pass = 0; pass < 2; pass++) {
+    int passes = bloomLevel >= 2 ? 2 : (bloomLevel == 1 ? 1 : 0);
+    for (int pass = 0; pass < passes; pass++) {
         float k = 1.0f + pass * 1.5f;
         Vector2 dh = V(k / (VW / 2.f), 0), dv = V(0, k / (VH / 2.f));
         BeginTextureMode(bloomB);
@@ -154,11 +183,13 @@ void PostFX::endScene(float aberr, float flash) {
         EndShaderMode();
         EndTextureMode();
     }
+    float bloomStr = bloomLevel > 0 ? 1.7f : 0.f;
     BeginTextureMode(out);
     BeginShaderMode(comp);
     SetShaderValueTexture(comp, locBloom, bloomA.texture);
     SetShaderValue(comp, locAberr, &aberr, SHADER_UNIFORM_FLOAT);
     SetShaderValue(comp, locFlash, &flash, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(comp, locBloomStr, &bloomStr, SHADER_UNIFORM_FLOAT);
     DrawTextureRec(scene.texture, srcFull, V(0, 0), WHITE);
     EndShaderMode();
     EndTextureMode();
@@ -166,7 +197,7 @@ void PostFX::endScene(float aberr, float flash) {
 
 void PostFX::present(float scale, Vector2 offs) {
     ClearBackground(BLACK);
-    DrawTexturePro(out.texture, {0, 0, (float)VW, -(float)VH}, {offs.x, offs.y, VW * scale, VH * scale}, V(0, 0), 0, WHITE);
+    DrawTexturePro(out.texture, {0, 0, (float)pw, -(float)ph}, {offs.x, offs.y, VW * scale, VH * scale}, V(0, 0), 0, WHITE);
 }
 
 void PostFX::saveShot(const std::string &path) {

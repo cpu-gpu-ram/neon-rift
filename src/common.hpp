@@ -59,5 +59,12 @@ inline Color mixC(Color a, Color b, float t) {
 }
 
 // ---------------------------------------------------------------- screen ---
-static const int VW = 1280, VH = 720;
-static const float AL = 22, AT = 22, AR = VW - 22, AB = VH - 22;  // arena bounds
+// The game is drawn in a virtual space 720 units tall. Its width follows the screen's shape
+// (1280 on 16:9, about 1600 on a 20:9 phone) so the playfield fills the display with no black bars.
+constexpr int VH = 720;
+extern int VW;
+extern float AR;  // right arena bound, VW - 22
+static const float AL = 22, AT = 22, AB = VH - 22;  // arena bounds
+// Width for a screen of the given pixel size: matches its aspect ratio, kept between 16:9 and 22:9.
+int virtualWidthFor(int screenW, int screenH);
+void setVirtualWidth(int w);

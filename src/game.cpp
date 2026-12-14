@@ -58,7 +58,7 @@ void Game::newGame(int startWave) {
     pl = Player();
     st = Stats();
     for (int &l : upgLv) l = 0;
-    score = 0; mult = 1; combo = 0; maxMult = 1; kills = 0; shotsFired = shotsHit = 0;
+    score = 0; mult = 1; combo = 0; maxMult = 1; kills = 0; shotsFired = shotsHit = 0; bossKills = 0;
     comboT = 0; freezeT = 0; timeScale = 1; shake = 0; aberr = 0; flash = 0; over = 0; overT = 0;
     gameOverT = -1; playTime = 0; rank = -1; paused = false; upgradeNext = false;
     wave = std::max(0, startWave - 1);
@@ -77,7 +77,8 @@ void Game::startWave() {
     spawnT = 0.8f;
     if (bossWave) {
         bossPending = 2.6f;
-        bigBanner("WARNING", "The Warden approaches", 2.6f);
+        int k = (wave / 5 - 1) % B_COUNT;
+        bigBanner("WARNING", BOSSES[k].arrives, 2.6f);
         snd.alarm.play(0.9f);
     } else {
         bigBanner("WAVE " + std::to_string(wave), wave == 1 ? "Survive. Chain kills. Grow the multiplier." : "", 2.0f);
@@ -226,189 +227,8 @@ void Game::applyUpgrade(int u) {
     startWave();
 }
 
-void Game::startBoss() {
-    boss = Boss();
-    boss.active = true;
-    boss.tier = wave / 5 - 1;
-    boss.p = V(VW / 2.f, -140);
-    boss.enter = 2.2f;
-    boss.segMax = 40 * (1 + 0.5f * boss.tier);
-    for (float &h : boss.segHp) h = boss.segMax;
-    boss.coreMax = boss.coreHp = 170 * (1 + 0.5f * boss.tier);
-    boss.patT = 3.0f;
-    boss.fireT = 1.0f;
-}
-
 void Game::fireE(Vector2 p, Vector2 v, float r, Color c) {
     if (ebullets.size() < 900) ebullets.push_back({p, v, r, 7.f, c});
-}
-
-void Game::updateBoss(float dt) {
-    Boss &b = boss;
-    if (!b.active) return;
-    b.t += dt;
-    b.flash -= dt;
-    for (float &f : b.segFlash) f -= dt;
-    if (b.dying) {
-        b.dieT -= dt;
-        b.boomT -= dt;
-        b.ang += dt * 3;
-        if (b.boomT <= 0) {
-            b.boomT = 0.09f;
-            Vector2 q = b.p + dirv(frand(0, 2 * PI)) * frand(0, 110);
-            explode(q, chance(0.5f) ? C_PINK : C_ORANGE, 40, 380, 0.9f);
-            ring(q, 5, 90, 0.4f, C_WHITE, 3);
-            grid.impulse(q, 500, 200);
-            snd.explode.play(0.8f, frand(0.6f, 0.9f));
-            shake = std::max(shake, 10.f);
-        }
-        if (b.dieT <= 0) {
-            b.active = false;
-            explode(b.p, C_PINK, 300, 900, 1.6f);
-            explode(b.p, C_CYAN, 200, 700, 1.4f);
-            for (int i = 0; i < 3; i++) ring(b.p, 10, 500 + i * 250.f, 0.8f + i * 0.3f, i == 1 ? C_CYAN : C_PINK, 6);
-            grid.impulse(b.p, 2500, 900);
-            long long bonus = 5000LL * (b.tier + 1);
-            score += bonus;
-            popup(b.p, "WARDEN DOWN +" + std::to_string(bonus), C_YELLOW, 40, 2.2f);
-            for (int i = 0; i < 30; i++) shards.push_back({b.p, dirv(frand(0, 2 * PI)) * frand(100, 500), 9});
-            pickups.push_back({b.p, V(0, 60), 0, 12, 0});
-            shake = 34; aberr = 0.028f; flash = 0.7f; timeScale = 0.25f; freezeT = 0.12f;
-            ebullets.clear();
-            snd.bigboom.play(1.0f, 0.8f);
-        }
-        return;
-    }
-    if (b.enter > 0) {
-        b.enter -= dt;
-        float k = 1 - clampf(b.enter / 2.2f, 0, 1);
-        b.p.y = lerpf(-140, 240, 1 - (1 - k) * (1 - k));
-        b.ang += dt * 0.8f;
-        return;
-    }
-    float hpFrac = b.coreHp / b.coreMax;
-    bool enrage = hpFrac < 0.4f;
-    Vector2 target = V(VW / 2.f + sinf(b.t * 0.4f) * 360, 240 + sinf(b.t * 0.7f) * 100);
-    b.p += (target - b.p) * std::min(1.f, dt * 1.2f);
-    b.ang += dt * (0.5f + (enrage ? 0.5f : 0));
-    float rate = 1 + 0.15f * b.tier + (enrage ? 0.4f : 0);
-    b.patT -= dt;
-    b.fireT -= dt * rate;
-    Vector2 toP = norm(pl.p - b.p);
-    switch (b.pattern) {
-        case 0:  // spiral arms
-            if (b.fireT <= 0) {
-                b.fireT = 0.085f;
-                int arms = 3 + std::min(b.tier, 3);
-                for (int a = 0; a < arms; a++) {
-                    Vector2 d = dirv(b.spiralA + a * 2 * PI / arms);
-                    fireE(b.p + d * 50, d * (190 + 20.f * b.tier), 6, C_PINK);
-                }
-                b.spiralA += 0.2f;
-                if (irand(0, 2) == 0) snd.eshot.play(0.35f, 1.3f);
-            }
-            break;
-        case 1:  // rings
-            if (b.fireT <= 0) {
-                b.fireT = 0.85f;
-                int n = 20 + 4 * b.tier;
-                float off = frand(0, 2 * PI);
-                for (int i = 0; i < n; i++) {
-                    Vector2 d = dirv(off + i * 2 * PI / n);
-                    fireE(b.p + d * 50, d * 165, 7, C_CYAN);
-                }
-                snd.eshot.play(0.7f, 0.7f);
-                ring(b.p, 40, 120, 0.3f, C_CYAN, 3);
-            }
-            break;
-        case 2:  // aimed volleys from armour plates
-            if (b.fireT <= 0) {
-                b.fireT = 0.55f;
-                for (int i = 0; i < 6; i++)
-                    if (b.segHp[i] > 0) {
-                        Vector2 sp = b.segPos(i);
-                        fireE(sp, norm(pl.p - sp) * 250, 6, C_ORANGE);
-                    }
-                if (b.coreOpen())
-                    for (int k = -1; k <= 1; k++) fireE(b.p, dirv(angOf(toP) + k * 0.2f) * 280, 7, C_PINK);
-                snd.eshot.play(0.6f);
-            }
-            break;
-        case 3:  // summon
-            if (!b.summoned) {
-                b.summoned = true;
-                for (int i = 0; i < 3 + b.tier; i++)
-                    enemies.push_back(makeEnemy(E_SEEKER, b.p + dirv(i * 2 * PI / (3 + b.tier)) * 140, 0.5f));
-                ring(b.p, 50, 200, 0.5f, C_PINK, 4);
-                snd.spawn.play(0.9f, 0.7f);
-            }
-            if (b.fireT <= 0) {
-                b.fireT = 1.1f;
-                for (int i = 0; i < 12; i++) fireE(b.p, dirv(i * PI / 6 + b.t) * 120, 8, C_PURPLE);
-            }
-            break;
-    }
-    if (b.patT <= 0) {
-        b.pattern = (b.pattern + 1) % 4;
-        static const float durs[4] = {3.2f, 3.0f, 3.5f, 2.2f};
-        b.patT = durs[b.pattern];
-        b.fireT = 0.6f;
-        b.summoned = false;
-    }
-    if (pl.alive) {
-        if (dist(pl.p, b.p) < 52) hitPlayer();
-        for (int i = 0; i < 6; i++)
-            if (b.segHp[i] > 0 && dist(pl.p, b.segPos(i)) < 34) hitPlayer();
-    }
-}
-
-bool Game::bulletVsBoss(Bullet &bu) {
-    Boss &b = boss;
-    if (!b.active || b.dying || b.enter > 0) return false;
-    for (int i = 0; i < 6; i++) {
-        if (b.segHp[i] <= 0) continue;
-        Vector2 sp = b.segPos(i);
-        if (dist2(bu.p, sp) < (30 + bu.r) * (30 + bu.r)) {
-            b.segHp[i] -= bu.dmg;
-            b.segFlash[i] = 0.06f;
-            shotsHit++;
-            addP(bu.p, norm(bu.v) * -200, C_ORANGE, 0.25f, 2);
-            if (b.segHp[i] <= 0) {
-                explode(sp, C_ORANGE, 70, 500, 1.0f);
-                ring(sp, 10, 160, 0.5f, C_ORANGE, 4);
-                grid.impulse(sp, 900, 260);
-                long long pts = 500LL * mult;
-                score += pts;
-                popup(sp, "+" + std::to_string(pts), C_YELLOW, 26);
-                for (int k = 0; k < 6; k++) shards.push_back({sp, dirv(frand(0, 2 * PI)) * frand(80, 300), 9});
-                shake = std::max(shake, 14.f);
-                snd.explode.play(1, 0.7f);
-                if (b.segsAlive() == 3) popup(b.p + V(0, -80), "CORE EXPOSED", C_PINK, 30, 1.6f);
-            } else snd.hit.play(0.25f, frand(0.8f, 1.0f));
-            return true;
-        }
-    }
-    if (dist2(bu.p, b.p) < (48 + bu.r) * (48 + bu.r)) {
-        if (b.coreOpen()) {
-            b.coreHp -= bu.dmg;
-            b.flash = 0.06f;
-            shotsHit++;
-            addP(bu.p, norm(bu.v) * -220, C_PINK, 0.25f, 2);
-            snd.hit.play(0.25f, frand(1.0f, 1.2f));
-            if (b.coreHp <= 0) {
-                b.dying = true;
-                b.dieT = 2.2f;
-                ebullets.clear();
-                for (int i = (int)enemies.size() - 1; i >= 0; i--) enemies[i].dead = true;
-                snd.alarm.play(0.5f, 1.5f);
-            }
-        } else {
-            addP(bu.p, norm(bu.v) * -300 + V(frand(-80, 80), frand(-80, 80)), C_CYAN, 0.3f, 2);
-            snd.deflect.play(0.3f, frand(0.9f, 1.2f));
-        }
-        return true;
-    }
-    return false;
 }
 
 void Game::hitPlayer() {
@@ -517,10 +337,7 @@ void Game::useBomb() {
     for (auto &b : ebullets) addP(b.p, V(frand(-60, 60), frand(-60, 60)), b.c, 0.4f, 2);
     ebullets.clear();
     for (auto &e : enemies) if (!e.dead && e.spawn <= 0) damageEnemy(e, 30, norm(e.p - pl.p));
-    if (boss.active && !boss.dying && boss.enter <= 0) {
-        for (float &h : boss.segHp) if (h > 0) h = std::max(1.f, h - 30);
-        if (boss.coreOpen()) boss.coreHp = std::max(1.f, boss.coreHp - 30);
-    }
+    bombBoss();
     for (int i = 0; i < 3; i++) ring(pl.p, 10, 900 + i * 200.f, 0.6f + i * 0.15f, i == 1 ? C_WHITE : C_ORANGE, 8);
     grid.impulse(pl.p, 3000, 1100);
     shake = 26; flash = 0.4f; aberr = 0.02f;
@@ -607,6 +424,12 @@ void Game::updatePlayer(float dt, const Input &in) {
         pl.dashT -= dt;
         ghosts.push_back({pl.p, pl.ang, 0.25f});
         addP(pl.p, V(frand(-60, 60), frand(-60, 60)), C_CYAN, 0.3f, 2);
+        // a gravity well that travels with the ship: the grid is drawn in along the whole dash path
+        grid.impulse(pl.p, -700 * dt * 60, 170);
+        if (pl.dashT <= 0) {  // landing: a light ripple outward
+            grid.impulse(pl.p, 520, 260);
+            ring(pl.p, 8, 95, 0.35f, fadeC(C_CYAN, 0.7f), 2);
+        }
     } else {
         float maxS = 380 * st.speedMul;
         pl.v += mv * (2900 * st.speedMul) * dt;
@@ -618,7 +441,7 @@ void Game::updatePlayer(float dt, const Input &in) {
             pl.dashT = 0.17f;
             pl.dashCD = st.dashCD;
             snd.dash.play(0.8f);
-            grid.impulse(pl.p, 400, 140);
+            grid.impulse(pl.p, -500, 160);
         }
     }
     pl.p += pl.v * dt;
@@ -909,35 +732,6 @@ void Game::drawEnemy(const Enemy &e) {
     }
 }
 
-void Game::drawBoss() {
-    const Boss &b = boss;
-    if (!b.active) return;
-    bool open = b.coreOpen();
-    for (int i = 0; i < 6; i++) {
-        float a = b.ang + i * PI / 3;
-        if (b.segHp[i] > 0) {
-            Color c = b.segFlash[i] > 0 ? C_WHITE : mixC(C_ORANGE, C_PINK, 1 - b.segHp[i] / b.segMax);
-            Vector2 q[4] = {b.p + dirv(a - 0.36f) * 68, b.p + dirv(a - 0.28f) * 116, b.p + dirv(a + 0.28f) * 116, b.p + dirv(a + 0.36f) * 68};
-            Vector2 rel[4];
-            for (int k = 0; k < 4; k++) rel[k] = q[k] - b.p;
-            neonShape(b.p, rel, 4, 0, 1, c, 3);
-            neonLine(b.p + dirv(a) * 50, b.p + dirv(a) * 68, fadeC(c, 0.6f), 2);
-            DrawCircleV(b.segPos(i), 5, c);
-        } else {
-            if (fmodf(t * 9 + i, 1.f) < 0.5f) addP(b.p + dirv(a) * 80, dirv(a + frand(-0.5f, 0.5f)) * 120, C_ORANGE, 0.25f, 2);
-            neonLine(b.p + dirv(a) * 50, b.p + dirv(a) * 72, fadeC(C_ORANGE, 0.3f), 2);
-        }
-    }
-    Color cc = b.flash > 0 ? C_WHITE : (b.dying ? mixC(C_PINK, C_WHITE, fmodf(t * 8, 1.f)) : C_PINK);
-    neonShape(b.p, HEX, 6, -b.ang * 1.5f, 48, cc, 3.5f);
-    neonShape(b.p, HEX, 6, b.ang * 2.2f, 28, fadeC(cc, 0.7f), 2.5f);
-    DrawCircleV(b.p, 12 + sinf(t * 8) * 3, fadeC(open ? C_WHITE : C_PINK, 0.9f));
-    if (!open && b.enter <= 0) {
-        float a0 = t * 120;
-        for (int s = 0; s < 8; s++) DrawRing(b.p, 57, 60, a0 + s * 45, a0 + s * 45 + 28, 8, fadeC(C_CYAN, 0.75f));
-    }
-}
-
 void Game::drawWorld() {
     BeginBlendMode(BLEND_ADDITIVE);
     grid.draw(overT > 0 ? Color{90, 70, 20, 255} : C_GRID);
@@ -1045,12 +839,14 @@ void Game::drawHUD() {
 
     if (boss.active) {
         float w = 520, x = VW / 2.f - w / 2, y = 36;
-        text("THE WARDEN" + std::string(boss.tier > 0 ? "  MK " + std::to_string(boss.tier + 1) : ""), VW / 2.f, y - 4, 20, C_PINK, 1);
-        DrawRectangleLinesEx({x, y + 22, w, 14}, 1.5f, fadeC(C_PINK, 0.7f));
-        float segs = 0;
-        for (float h : boss.segHp) segs += std::max(0.f, h);
-        float tot = (boss.coreHp + segs) / (boss.coreMax + 6 * boss.segMax);
-        DrawRectangleRec({x + 2, y + 24, (w - 4) * clampf(tot, 0, 1), 10}, C_PINK);
+        const BossInfo &bi = BOSSES[boss.kind];
+        int mk = boss.tier / B_COUNT + 1;
+        Color bc = bi.col;
+        text(std::string(bi.name) + (mk > 1 ? "  MK " + std::to_string(mk) : ""), VW / 2.f, y - 4, 20, bc, 1);
+        DrawRectangleLinesEx({x, y + 22, w, 14}, 1.5f, fadeC(bc, 0.7f));
+        DrawRectangleRec({x + 2, y + 24, (w - 4) * clampf(boss.health(), 0, 1), 10}, bc);
+        if (boss.kind == B_PRISM && boss.vent > 0 && !boss.dying)
+            text("VENTING: FULL DAMAGE", VW / 2.f, y + 42, 16, fmodf(t * 4, 1.f) < 0.5f ? C_YELLOW : C_WHITE, 1);
     }
     if (banner > 0 && !bannerText.empty()) {
         float a = std::min(1.f, banner * 2);
@@ -1071,39 +867,6 @@ void Game::drawCrosshair() {
 }
 
 void Game::dim(float a) { DrawRectangle(0, 0, VW, VH, fadeC(C_BG, a)); }
-
-void Game::drawTitle() {
-    float bob = sinf(t * 1.3f) * 6;
-    const char *title = "NEON RIFT";
-    text(title, VW / 2.f - 4, 150 + bob, 132, fadeC(C_PINK, 0.8f), 1);
-    text(title, VW / 2.f + 4, 150 + bob, 132, fadeC(C_CYAN, 0.8f), 1);
-    text(title, VW / 2.f, 150 + bob, 132, C_WHITE, 1);
-    text("twin-stick neon arena survival", VW / 2.f, 290, 26, C_CYAN, 1);
-    if (fmodf(t, 1.2f) < 0.85f) text(touchUI ? "TAP TO START" : "CLICK OR PRESS ENTER TO START", VW / 2.f, 360, 30, C_YELLOW, 1);
-
-    float x0 = 170, y0 = 440;
-    static const char *keys[][2] = {{"WASD", "Move"}, {"Mouse", "Aim"}, {"Left click / Space", "Fire"},
-                                    {"Shift / Right click", "Dash, brief invulnerability"}, {"E", "Bomb, clears every bullet"},
-                                    {"F", "Overdrive, when the meter is full"}, {"P / Esc", "Pause      F11 fullscreen      M mute"}};
-    static const char *touch[][2] = {{"Left thumb", "Move, anywhere on the left"}, {"Right thumb", "Aim, fires while you push"},
-                                     {"DASH", "Brief invulnerability"}, {"BOMB", "Clears every bullet"},
-                                     {"OVER", "Overdrive, when the meter is full"}, {"Back", "Pause"}};
-    const char *(*lines)[2] = touchUI ? touch : keys;
-    int nLines = touchUI ? 6 : 7;
-    for (int i = 0; i < nLines; i++) {
-        text(lines[i][0], x0 + 220, y0 + i * 30.f, 20, C_CYAN, 2);
-        text(lines[i][1], x0 + 240, y0 + i * 30.f, 20, fadeC(C_WHITE, 0.8f));
-    }
-    float sx = 860;
-    text("HIGH SCORES", sx, y0 - 4, 24, C_PINK);
-    if (scores.empty()) text("No runs yet", sx, y0 + 34, 20, fadeC(C_WHITE, 0.5f));
-    for (size_t i = 0; i < scores.size(); i++) {
-        text(std::to_string(i + 1) + ".", sx, y0 + 34 + i * 30.f, 20, fadeC(C_WHITE, 0.6f));
-        text(std::to_string(scores[i].first), sx + 40, y0 + 34 + i * 30.f, 20, C_WHITE);
-        text("wave " + std::to_string(scores[i].second), sx + 250, y0 + 34 + i * 30.f, 20, fadeC(C_CYAN, 0.8f), 2);
-    }
-    if (!touchUI) text("Gamepad works too: left stick move, right stick aim and fire, A dash, B bomb, Y overdrive", VW / 2.f, AB - 34, 16, fadeC(C_WHITE, 0.45f), 1);
-}
 
 Rectangle Game::cardRect(int i) { return {VW / 2.f - 490 + i * 340.f, 210, 300, 330}; }
 
@@ -1128,29 +891,4 @@ void Game::drawUpgrade() {
         std::string lv = upgLv[cards[i]] > 0 ? "Level " + std::to_string(upgLv[cards[i]]) + " > " + std::to_string(upgLv[cards[i]] + 1) : "New";
         text(lv, c.x, r.y + 280, 18, fadeC(u.col, 0.8f), 1);
     }
-}
-
-void Game::drawOver() {
-    dim(0.6f);
-    text("GAME OVER", VW / 2.f, 90, 96, C_PINK, 1);
-    text(std::to_string(score), VW / 2.f, 200, 64, C_WHITE, 1);
-    if (rank == 0) text("NEW HIGH SCORE", VW / 2.f, 275, 30, fmodf(t * 3, 1.f) < 0.5f ? C_YELLOW : C_GOLD, 1);
-    else if (rank > 0) text("#" + std::to_string(rank + 1) + " on the board", VW / 2.f, 275, 26, C_YELLOW, 1);
-    float acc = shotsFired ? 100.f * std::min(1.f, shotsHit / (float)(shotsFired * std::max(1, pl.wlevel))) : 0;
-    char buf[64];
-    snprintf(buf, sizeof buf, "%d:%02d", (int)playTime / 60, (int)playTime % 60);
-    std::string stats[][2] = {{"Wave reached", std::to_string(wave)}, {"Kills", std::to_string(kills)},
-                              {"Best multiplier", "x" + std::to_string(maxMult)}, {"Hit rate", std::to_string((int)acc) + "%"},
-                              {"Time survived", buf}};
-    for (int i = 0; i < 5; i++) {
-        text(stats[i][0], VW / 2.f - 20, 335 + i * 36.f, 24, fadeC(C_WHITE, 0.6f), 2);
-        text(stats[i][1], VW / 2.f + 20, 335 + i * 36.f, 24, C_CYAN);
-    }
-    if (fmodf(t, 1.2f) < 0.85f) text(touchUI ? "Tap to play again      Back for title" : "ENTER to play again      ESC for title", VW / 2.f, 560, 26, C_YELLOW, 1);
-}
-
-void Game::drawPause() {
-    dim(0.65f);
-    text("PAUSED", VW / 2.f, 250, 96, C_YELLOW, 1);
-    text(touchUI ? "Tap to resume      Back to quit to title" : "P or Esc to resume      Q to quit to title", VW / 2.f, 380, 26, C_WHITE, 1);
 }

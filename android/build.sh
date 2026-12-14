@@ -23,7 +23,7 @@ KEYDIR=$HOME/.config/neon-rift
 KEYSTORE=${KEYSTORE:-$KEYDIR/release.keystore}
 PASSFILE=${PASSFILE:-$KEYDIR/keystore.pass}
 
-for f in "$JAR" "$BT/aapt" "$BT/zipalign" "$BT/apksigner" "$GLUE/android_native_app_glue.c"; do
+for f in "$JAR" "$BT/aapt" "$BT/zipalign" "$BT/apksigner" "$BT/d8" "$GLUE/android_native_app_glue.c"; do
     [ -e "$f" ] || { echo "missing: $f" >&2; exit 1; }
 done
 [ -d $RAYLIB ] || git -c advice.detachedHead=false clone -q --depth 1 --branch 6.0 https://github.com/raysan5/raylib $RAYLIB
@@ -68,10 +68,18 @@ for abi in $ABIS; do
     "$TC/llvm-strip" --strip-unneeded "build/apk/lib/$abi/libmain.so"
 done
 
+echo "[java] fullscreen activity"
+# One small Java class (MainActivity) hides the system bars; everything else is native.
+rm -rf build/java build/dex && mkdir -p build/java build/dex
+javac -nowarn --release 11 -classpath "$JAR" -d build/java $(find java -name "*.java")
+"$BT/d8" --release --min-api 24 --lib "$JAR" --output build/dex $(find build/java -name "*.class")
+
 echo "[apk] package"
 cp ../assets/fonts/* build/apk/assets/fonts/
+cp build/dex/classes.dex build/apk/classes.dex
 "$BT/aapt" package -f -M AndroidManifest.xml -S res -A build/apk/assets -I "$JAR" -F build/unsigned.apk
 (cd build/apk && find lib -name "*.so" -print0 | xargs -0 "$BT/aapt" add ../unsigned.apk >/dev/null)
+(cd build/apk && "$BT/aapt" add ../unsigned.apk classes.dex >/dev/null)
 "$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
 
 if [ ! -f "$KEYSTORE" ]; then

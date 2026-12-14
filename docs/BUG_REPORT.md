@@ -1,6 +1,8 @@
 # Neon Rift: bug report
 
-Last updated 2026-12-13, version 1.0.0. The code is about 2,500 lines across 15 files in `src/`.
+Last updated 2026-12-13, version 1.1.0. The code is about 4,550 lines across 20 files in `src/`.
+
+1.1.0 adds the menu system (settings, history, how to play, benchmark), separate boss code, an Android fullscreen activity with no black bars or nav bar, and a test-bot fix.
 
 ## Summary
 
@@ -8,8 +10,8 @@ Last updated 2026-12-13, version 1.0.0. The code is about 2,500 lines across 15 
 |---|---|
 | Compiler warnings (g++ `-Wall -Wextra`, NDK clang for 3 Android ABIs) | 0 |
 | Sanitizer errors (clang ASan + UBSan, 10 simulated minutes) | 0 |
-| Bugs found in testing | 8 |
-| Bugs fixed | 8 |
+| Bugs found in testing | 9 |
+| Bugs fixed | 9 |
 | Known open bugs | 0 |
 | Not testable here | 5 (listed below) |
 
@@ -25,6 +27,10 @@ Last updated 2026-12-13, version 1.0.0. The code is about 2,500 lines across 15 
 | 6 | desktop, `--touch` | bot plays through the touch controls, 5 min | PASS. Wave 13, 1 death; 16,958 frames firing, 16,946 moving, 40 dashes |
 | 7 | Android APK on an Android 15 emulator | launch | **FAIL.** Black screen (bug 6) |
 | 8 | Android APK, after fix | launch, tap, aim stick, Back, resume | PASS. Renders, fires, pauses, resumes, no crash |
+| 9 | 1.1.0 desktop, old test bot | bot, from wave 1, 2 min, seeds 1-6 | **FAIL.** Seed 3 stalled with one Seeker left for 90+ s; seed 2 never reached wave 3 (bug 9) |
+| 10 | 1.1.0 desktop, fixed bot | same seeds | PASS. Wave 3 cleared in 10-18 s on every seed, no stalls |
+| 11 | 1.1.0 desktop, `make test` | bot 4 min + touch bot 2 min | PASS. Touch run reached wave 7 and beat the Warden |
+| 12 | 1.1.0 APK on an Android 15 emulator | install, launch, menu, play, move stick | PASS. True fullscreen, crisp text, stick moves the ship, no crash |
 
 I checked the screenshots from every run by eye.
 
@@ -65,6 +71,12 @@ I checked the screenshots from every run by eye.
 ### 8. Wrong font licence file (legal)
 - **Cause:** I first copied Arch's package licence file, which is Apache 2.0. The font file itself declares the SIL Open Font License 1.1.
 - **Fix:** `assets/fonts/OFL.txt` is now the Noto project's own OFL text.
+
+### 9. Test bot stuck chasing a Seeker (medium, test only)
+- **Symptom:** in the autotest, around waves 2-3, the bot and the last Seeker chased each other in circles until the wave stalled.
+- **Cause:** the bot aimed at where the Seeker *was*. The Seeker is fast and always moving, so every bullet missed.
+- **Fix:** the bot now leads its shots (it aims where the enemy will be when the bullet arrives) and moves in closer when only one or two enemies are left. The autotest now also prints how long each wave took, so slow waves show up before they become stalls.
+- **Note:** this was only in the test bot. Players were never affected.
 
 ## Not verified (needs a human or hardware)
 

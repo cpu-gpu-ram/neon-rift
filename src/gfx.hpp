@@ -2,9 +2,11 @@
 #pragma once
 #include "common.hpp"
 
-extern Font gFont;
+extern Font gFont, gFontBig;  // the same face at two atlas sizes: small text stays sharp, titles stay crisp
 extern bool gFontOwned;
+extern float gTextScale;       // screen pixels per game unit in the scene buffer, picks the atlas
 void loadFont();
+void unloadFont();
 // align: 0 left, 1 centre, 2 right
 void text(const std::string &s, float x, float y, float size, Color c, int align = 0);
 void neonLine(Vector2 a, Vector2 b, Color c, float w);
@@ -17,6 +19,8 @@ struct Grid {
     int cols = VW / SP + 1, rows = VH / SP + 1;
     std::vector<Vector2> p, v, a;
     void init() {
+        cols = (VW + SP - 1) / SP + 1;  // the screen width can change, so size the grid on every init
+        rows = VH / SP + 1;
         p.clear(); v.clear(); a.clear();
         for (int y = 0; y < rows; y++)
             for (int x = 0; x < cols; x++) {
@@ -71,15 +75,20 @@ static const Vector2 SQUARE[4] = {{0.75f, 0.75f}, {-0.75f, 0.75f}, {-0.75f, -0.7
 static const Vector2 TRI[3] = {{1.1f, 0}, {-0.7f, 0.8f}, {-0.7f, -0.8f}};
 static const Vector2 HEX[6] = {{1, 0}, {0.5f, 0.866f}, {-0.5f, 0.866f}, {-1, 0}, {-0.5f, -0.866f}, {0.5f, -0.866f}};
 
-// Renders the game at 1280x720, adds bloom + chromatic aberration, then letterboxes it to the window.
+// Renders the game into a buffer at the screen's own resolution (capped at 1.5x the 720-unit game space),
+// adds bloom + chromatic aberration, then fits it to the window. Draw inside beginScene/endScene with
+// a camera from camera(), so game units map to buffer pixels.
 struct PostFX {
+    float rs = 1;      // buffer pixels per game unit
+    int pw = 0, ph = 0;  // buffer size in pixels
+    Camera2D camera(Vector2 shake = {0, 0}, float rot = 0) const;
     Shader bright{}, blur{}, comp{};
-    int locDir = -1, locBloom = -1, locAberr = -1, locFlash = -1;
+    int locDir = -1, locBloom = -1, locAberr = -1, locFlash = -1, locBloomStr = -1;
     RenderTexture2D scene{}, bloomA{}, bloomB{}, out{};
-    void init();
+    void init(float renderScale = 1);
     void unload();
     void beginScene();                    // everything drawn until endScene() lands in the scene buffer
-    void endScene(float aberr, float flash);
+    void endScene(float aberr, float flash, int bloomLevel = 2);  // bloomLevel: 0 off, 1 low, 2 high
     void present(float scale, Vector2 offs);  // call between BeginDrawing/EndDrawing
     void saveShot(const std::string &path);
 };

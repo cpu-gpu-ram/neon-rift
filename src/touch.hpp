@@ -5,7 +5,7 @@
 
 struct TouchPt {
     int id;
-    Vector2 p;  // in the game's 1280x720 coordinates
+    Vector2 p;  // in game units (VW x 720)
 };
 
 struct TouchControls {
@@ -16,11 +16,17 @@ struct TouchControls {
         int id = -1;          // finger holding it, -1 if none
         bool pressed = false; // true only on the frame it was touched
     };
-    static constexpr float R = 80;  // stick throw radius
-    Btn dash{{VW - 110.f, VH - 310.f}, 60, "DASH"};
-    Btn over{{VW - 110.f, VH - 450.f}, 46, "OVER"};
-    Btn bomb{{110.f, VH - 310.f}, 52, "BOMB"};
+    float R = 80;  // stick throw radius
+    Btn dash{{0, 0}, 60, "DASH"};
+    Btn over{{0, 0}, 46, "OVER"};
+    Btn bomb{{0, 0}, 52, "BOMB"};
     Btn pause{{318.f, 56.f}, 28, ""};
+    Vector2 moveHome{0, 0}, aimHome{0, 0};  // where the idle sticks are drawn
+    bool leftHanded = false;
+    TouchControls() { layout(1, false); }
+    // Places everything for the current screen width. size scales the sticks and buttons;
+    // leftHanded mirrors the layout so the move stick is on the right.
+    void layout(float size, bool leftHanded);
     int moveId = -1, aimId = -1;
     Vector2 moveO{0, 0}, moveC{0, 0}, aimO{0, 0}, aimC{0, 0}, lastAim{0, -1};
 
