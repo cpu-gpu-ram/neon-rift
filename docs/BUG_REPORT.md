@@ -19,6 +19,17 @@ Last updated 2026-12-14, version 1.3.0. The code is about 5,100 lines across 22 
 | Known open bugs | 0 |
 | Not testable here | 5 (listed below) |
 
+## Version 1.4.0
+
+New: space ambience (audio layer + backdrop, both off during boss fights), arcade menu (header, attract Hall of Fame,
+CRT overlay, credit blip), high scores keep difficulty and ship, history rows name the difficulty.
+
+- 90 s autotest: PASS (wave 5, Warden reached, 0 deaths). Menu, history and boss screenshots checked by eye.
+- Old two-column score files load and show as the default difficulty (tested with a hand-made file).
+- APK 1.4.0 built (0 warnings in game code) and run on the emulator: menu, a run and game over, no crash.
+- Bug 18 (fixed): on the history screen the colour legend was drawn on top of the RECENT RUNS heading.
+- Needs a human: how the ambience sounds on real speakers and phone speakers (level is set by ear-free maths: 0.42 x music level).
+
 ## Test runs
 
 | Run | Build | Mode | Result |

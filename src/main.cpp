@@ -313,6 +313,7 @@ int main(int argc, char **argv) {
             g.t += dt;
             bool fight = g.state == S_PLAY || g.state == S_UPGRADE;
             gMood = fight && g.boss.active && !g.boss.dying ? g.boss.kind : -1;
+            gAm = g.state == S_TITLE ? 1.f : (g.state == S_PLAY ? 0.55f : 0.8f);
             if (g.state == S_TITLE) { gDr = 0; gBa = 0.7f; gAr = 1; }
             else if (g.state == S_PLAY) { gDr = 1; gBa = 1; gAr = g.boss.active ? 1.f : 0.85f; }
             else if (g.state == S_UPGRADE) { gDr = 0.25f; gBa = 0.8f; gAr = 1; }
@@ -401,10 +402,15 @@ int main(int argc, char **argv) {
             run(dur, each);
         };
         // start a run, play it silently up to the moment worth filming, then film
+        // NR_BROLL=1: clean footage for an edited video: long shots, no captions, no thumbnail, and a
+        // "SHOT name seconds" line on stdout where each shot starts
+        const bool broll = getenv("NR_BROLL") != nullptr;
+        auto mark = [&](const char *name) { printf("SHOT %s %.3f\n", name, rec.seconds()); fflush(stdout); };
+        bool dailyShot = false;
         auto playShot = [&](int wave, int ship, float skip, float dur, const char *title, const char *sub,
                             bool untilUpgrade = false, bool overdrive = false, float thumbAt = -1) {
             g.forceShip = ship;
-            g.newGame(wave);
+            g.newGame(wave, dailyShot);
             gSfxVol = 0;  // sounds of the skipped part would spill into the shot
             float ff = 0;
             while ((ff < skip || (untilUpgrade && g.state != S_UPGRADE)) && ff < 90) {
@@ -428,6 +434,34 @@ int main(int argc, char **argv) {
             card = false;
         };
 
+        if (broll) {
+            mark("title"); cardShot(false, 6.0f);
+            mark("menu"); titleShot(SC_MAIN, 0, 5.0f, nullptr, nullptr);
+            mark("hangar"); titleShot(SC_HANGAR, 0, 8.0f, nullptr, nullptr, [&](float t) { g.prof.ship = std::min(3, (int)(t / 1.6f)); });
+            mark("medals"); titleShot(SC_HANGAR, 1, 6.0f, nullptr, nullptr);
+            mark("daily"); titleShot(SC_DAILY, 0, 6.0f, nullptr, nullptr);
+            g.prof.ship = SH_VECTOR;
+            mark("wave1"); playShot(1, SH_VECTOR, 6, 22, nullptr, nullptr);
+            mark("wave3"); playShot(3, SH_VECTOR, 4, 22, nullptr, nullptr);
+            mark("upgrade"); playShot(1, SH_VECTOR, 0, 7, nullptr, nullptr, true);
+            mark("warden"); playShot(5, SH_VECTOR, 4.5f, 24, nullptr, nullptr);
+            mark("lance"); playShot(10, SH_LANCE, 4.5f, 20, nullptr, nullptr);
+            mark("nova"); playShot(15, SH_NOVA, 4.5f, 20, nullptr, nullptr);
+            mark("wraith"); playShot(20, SH_WRAITH, 4.5f, 20, nullptr, nullptr);
+            mark("overdrive"); playShot(4, SH_VECTOR, 6, 14, nullptr, nullptr, false, true);
+            dailyShot = true;
+            mark("dailyplay"); playShot(1, SH_VECTOR, 8, 16, nullptr, nullptr);
+            dailyShot = false;
+            mark("chaos"); playShot(12, SH_NOVA, 8, 22, nullptr, nullptr);
+            mark("end"); cardShot(true, 7.0f);
+            mark("done");
+            bool ok = rec.finish();
+            fx.unload();
+            unloadFont();
+            if (gAudio) { detachLimiter(); StopAudioStream(music); UnloadAudioStream(music); unloadMusic(); unloadSfx(); CloseAudioDevice(); }
+            CloseWindow();
+            return ok ? 0 : 1;
+        }
         cardShot(false, 3.8f);
         titleShot(SC_MAIN, 0, 3.2f, nullptr, nullptr);
         titleShot(SC_HANGAR, 0, 5.0f, "4 SHIPS", "each flies and fights its own way",
@@ -519,6 +553,7 @@ int main(int argc, char **argv) {
         // music: layers follow the game state, the track follows the boss
         bool inFight = (g.state == S_PLAY || g.state == S_UPGRADE) && !bench.running;
         gMood = inFight && g.boss.active && !g.boss.dying ? g.boss.kind : -1;
+        gAm = g.state == S_TITLE ? 1.f : (g.state == S_PLAY && !g.paused ? 0.55f : 0.8f);
         if (g.state == S_TITLE) { gDr = 0; gBa = 0.7f; gAr = 1; }
         else if (g.state == S_PLAY && !g.paused) { gDr = 1; gBa = 1; gAr = g.boss.active ? 1.f : 0.85f; }
         else if (g.state == S_UPGRADE) { gDr = 0.25f; gBa = 0.8f; gAr = 1; }

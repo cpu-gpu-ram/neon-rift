@@ -88,6 +88,7 @@ void Recorder::tick() {
     for (long long i = 0; i < due; i++) fwrite(px, 1, (size_t)w * h * 4, (FILE *)pipe);
     RL_FREE(px);
     written += due;
+    unique++;
 }
 
 bool Recorder::finish() {
@@ -105,7 +106,8 @@ bool Recorder::finish() {
     size_t frames = samples.size() / 2;
     double measured = frames / std::max(1.0, secs);
     int rate = fabs(measured - 48000) < fabs(measured - 44100) ? 48000 : 44100;
-    printf("record: %.1f s of video, %zu audio frames (%.0f Hz measured, using %d)\n", secs, frames, measured, rate);
+    printf("record: %.1f s of video, %zu audio frames (%.0f Hz measured, using %d), %lld of %lld frames unique\n", secs, frames, measured,
+           rate, unique, written);
     writeWav(dir + "/audio.wav", samples, rate);
     char cmd[2048];
     snprintf(cmd, sizeof cmd,

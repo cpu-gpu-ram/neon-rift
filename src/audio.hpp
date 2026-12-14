@@ -8,6 +8,7 @@ extern float gSfxVol;
 extern bool gAudio;
 extern std::atomic<float> gDr, gBa, gAr, gMusicVol;  // music layer targets: drums, bass, lead, master
 extern std::atomic<int> gMood;                       // -1 normal play, 0..3 the boss on screen (its theme plays)
+extern std::atomic<float> gAm;                       // space ambience level (silenced by the callback during boss fights)
 constexpr int MUSIC_TRACKS = 8;
 
 struct Sfx {
@@ -35,7 +36,7 @@ struct Sfx {
 };
 
 struct Sounds {
-    Sfx shoot, hit, explode, bigboom, pickup, power, dash, hurt, bomb, alarm, shard, spawn, eshot, select, shield, deflect;
+    Sfx shoot, hit, explode, bigboom, pickup, power, dash, hurt, bomb, alarm, shard, spawn, eshot, select, shield, deflect, coin;
 };
 extern Sounds snd;
 

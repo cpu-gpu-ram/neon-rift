@@ -116,6 +116,12 @@ void buildSfx() {
         return (sinf(2 * PI * (900 - 600 * u) * t) * 0.3f + frand(-1, 1) * 0.2f) * (1 - u);
     }), 2);
     snd.deflect = makeSfx(synth(0.05f, [&](float t, float u) { return sinf(2 * PI * 2600 * t) * 0.12f * (1 - u); }), 4);
+    // arcade "credit" blip: a short low note jumping up a fourth
+    snd.coin = makeSfx(synth(0.34f, [&](float t, float) {
+        float f = t < 0.07f ? 988.f : 1319.f;
+        float env = t < 0.07f ? 1.f : expf(-(t - 0.07f) * 9);
+        return (fmodf(t * f, 1.f) < 0.5f ? 1.f : -1.f) * 0.16f * env;
+    }), 2);
 }
 
 // ---------------------------------------------------------------- music
@@ -317,6 +323,81 @@ void renderTrack(int idx) {
     T.ready.store(true, std::memory_order_release);
 }
 
+// ---- space ambience: one long loop (32 s) layered under the music outside boss fights and on the menus.
+// A low drone on A with a slowly breathing fifth, a soft detuned pad drifting through four chords,
+// filtered "solar wind" noise that swells and fades, and now and then a distant twinkle with a long echo.
+std::vector<short> amb;
+std::atomic<bool> ambReady{false};
+
+void renderAmbience() {
+    const int N = SR * 32;
+    std::vector<float> o(N, 0);
+    std::mt19937 r(777u);
+    auto noise = [&]() { return std::uniform_real_distribution<float>(-1, 1)(r); };
+    // chords (MIDI), 8 s each: Am9, Fmaj7, Cmaj7, Em7 - all sharing A/E so the drone never clashes
+    static const int CH[4][4] = {{57, 60, 64, 71}, {53, 57, 60, 64}, {55, 60, 64, 71}, {52, 55, 59, 62}};
+    float ph[4][3] = {}, lp[4] = {}, dph = 0, dph2 = 0, wind = 0, wind2 = 0;
+    for (int i = 0; i < N; i++) {
+        float t = i / (float)SR;
+        // drone: A1 + E2, a slow swell (period 16 s fits the loop twice)
+        dph += 55.f / SR; dph2 += 82.41f / SR;
+        float sw = 0.6f + 0.4f * sinf(2 * PI * t / 16);
+        float s = (sinf(2 * PI * dph) * 0.55f + sinf(2 * PI * dph2) * 0.25f * sw) * 0.5f;
+        // pad: three detuned saws per note through a gentle one-pole low-pass, crossfading between chords
+        float cpos = t / 8, cf = cpos - floorf(cpos);
+        int c0 = (int)cpos % 4, c1 = (c0 + 1) % 4;
+        float x = clampf((cf - 0.75f) / 0.25f, 0, 1);  // last 2 s of each chord blend into the next
+        float g0 = cosf(x * PI / 2), g1 = sinf(x * PI / 2);
+        float cut = 0.035f + 0.02f * sinf(2 * PI * t / 32);
+        for (int n = 0; n < 4; n++) {
+            float m = CH[c0][n] * g0 * g0 + CH[c1][n] * g1 * g1;  // notes glide during the blend
+            float f = 440.f * powf(2.f, (m - 69.f) / 12.f);
+            float v = 0;
+            static const float det[3] = {-0.006f, 0.f, 0.0065f};
+            for (int k = 0; k < 3; k++) {
+                ph[n][k] += f * (1 + det[k]) / SR;
+                ph[n][k] -= floorf(ph[n][k]);
+                v += ph[n][k] * 2 - 1;
+            }
+            lp[n] += (v - lp[n]) * cut;
+            s += lp[n] * 0.07f;
+        }
+        // solar wind: noise through two low-passes, swelling on a 32 s cycle
+        float nz = noise();
+        wind += (nz - wind) * 0.02f;
+        wind2 += (wind - wind2) * 0.05f;
+        s += wind2 * 0.9f * (0.35f + 0.65f * powf(0.5f + 0.5f * sinf(2 * PI * t / 32 - 1.2f), 2));
+        o[i] = s;
+    }
+    // twinkles: soft sine pings from the chord, high up, scattered
+    for (int k = 0; k < 22; k++) {
+        int st = (int)(std::uniform_real_distribution<float>(0, 31.f)(r) * SR);
+        int chord = (st / (SR * 8)) % 4;
+        float m = CH[chord][std::uniform_int_distribution<int>(0, 3)(r)] + 24;
+        float f = 440.f * powf(2.f, (m - 69.f) / 12.f), amp = std::uniform_real_distribution<float>(0.03f, 0.07f)(r);
+        int n = SR * 2;
+        for (int i = 0; i < n; i++) {
+            float t = i / (float)SR;
+            o[(st + i) % N] += (sinf(2 * PI * f * t) + 0.3f * sinf(2 * PI * f * 2.01f * t)) * amp * expf(-t * 2.5f) * std::min(1.f, t * 200);
+        }
+    }
+    // long echo, wrapped so the loop seam is seamless
+    int D = (int)(SR * 0.62f);
+    std::vector<float> w = o;
+    for (int pass = 0; pass < 2 * N; pass++) {
+        int i = pass % N;
+        w[i] = o[i] + w[(i + N - D) % N] * 0.45f;
+    }
+    float peak = 0.001f;
+    for (float v : w) peak = std::max(peak, fabsf(v));
+    float g = 0.9f / peak * 32767.f;
+    amb.resize(N);
+    for (int i = 0; i < N; i++) amb[i] = (short)clampf(w[i] * g, -32767, 32767);
+    ambReady.store(true, std::memory_order_release);
+}
+size_t ambPos = 0;
+float cAm = 0;
+
 // ---- playback (audio thread)
 struct Deck {
     int track = 0;
@@ -360,6 +441,7 @@ float deckSample(Deck &d, int mood) {
 
 std::atomic<float> gDr{0.f}, gBa{0.8f}, gAr{1.f}, gMusicVol{0.5f};
 std::atomic<int> gMood{-1};
+std::atomic<float> gAm{1.f};
 
 void musicCallback(void *buffer, unsigned int frames) {
     short *out = (short *)buffer;
@@ -367,6 +449,9 @@ void musicCallback(void *buffer, unsigned int frames) {
     float td = gDr.load(std::memory_order_relaxed), tb = gBa.load(std::memory_order_relaxed);
     float ta = gAr.load(std::memory_order_relaxed), mv = gMusicVol.load(std::memory_order_relaxed);
     int want = gMood.load(std::memory_order_relaxed);
+    // ambience: off while a boss is on screen, back once it is gone
+    float tam = want >= 0 ? 0.f : gAm.load(std::memory_order_relaxed);
+    bool hasAmb = ambReady.load(std::memory_order_acquire);
     if (want != curMood && !fading) {
         int t = want < 0 ? pickNormal(-1) : 4 + want;
         if (tracks[t].ready.load(std::memory_order_acquire)) {
@@ -388,6 +473,11 @@ void musicCallback(void *buffer, unsigned int frames) {
             fadeK += fadeStep;
             if (fadeK >= 1) { deckA = deckB; fading = false; }
         }
+        if (hasAmb) {
+            cAm += (tam - cAm) * 0.00003f;  // about a second and a half to settle
+            s += amb[ambPos] * (1 / 32767.f) * cAm * 0.42f;
+            if (++ambPos >= amb.size()) ambPos = 0;
+        }
         out[i] = (short)(clampf(s * mv, -1, 1) * 30000);
     }
 }
@@ -396,6 +486,7 @@ void buildMusic() {
     renderTrack(0);  // the title track, needed right away
     renderThread = std::thread([] {
         // boss themes before the extra normal tracks: wave 5 can come within a minute
+        renderAmbience();  // the menu is the first thing heard
         for (int i : {4, 5, 6, 7, 1, 2, 3}) renderTrack(i);
     });
 }
@@ -427,6 +518,6 @@ void detachLimiter() { DetachAudioMixedProcessor(limiter); }
 
 void unloadSfx() {
     for (Sfx *s : {&snd.shoot, &snd.hit, &snd.explode, &snd.bigboom, &snd.pickup, &snd.power, &snd.dash, &snd.hurt, &snd.bomb,
-                   &snd.alarm, &snd.shard, &snd.spawn, &snd.eshot, &snd.select, &snd.shield, &snd.deflect})
+                   &snd.alarm, &snd.shard, &snd.spawn, &snd.eshot, &snd.select, &snd.shield, &snd.deflect, &snd.coin})
         s->unload();
 }

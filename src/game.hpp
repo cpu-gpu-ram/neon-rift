@@ -144,10 +144,13 @@ struct Game {
     std::vector<Popup> popups;
     std::vector<Ring> rings;
     std::vector<Ghost> ghosts;
-    std::vector<std::pair<long long, int>> scores;
+    struct HiScore { long long score = 0; int wave = 0, diff = DIFF_DEFAULT, ship = 0; };
+    std::vector<HiScore> scores;  // top 5, best first; each remembers its difficulty and ship
     std::string scorePath;
     Vector2 mouse{VW / 2.f, VH / 2.f};
     float titleT = 0;
+    float spaceA = 1;           // space backdrop strength: fades out while a boss is on screen
+    void drawSpace();
 
     // ---------------------------------------------------------- ships, medals, daily rift (meta.hpp)
     Profile prof;               // saved between runs: medals, the chosen ship, daily bests
@@ -167,7 +170,7 @@ struct Game {
 
     // ---------------------------------------------------------- scores
     void loadScores();
-    int submitScore(long long s, int w);
+    int submitScore(long long s, int w, int d, int sh);
     long long best() const;
 
     // ---------------------------------------------------------- effects

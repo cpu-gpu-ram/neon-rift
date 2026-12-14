@@ -5,7 +5,20 @@
 
 #include "audio.hpp"
 
-static const char *VERSION = "1.3.0";
+static const char *VERSION = "1.4.0";
+
+// Short difficulty names for tight tables.
+static const char *DIFF_SHORT[DIFF_COUNT] = {"GLOW", "BRIGHT", "ULTRA-NEON", "OVERLOAD", "ULTRA-OVERLOAD"};
+
+// Arcade cabinet touches for the menus: faint CRT scanlines and a darker rim.
+static void crtOverlay(float strength) {
+    Color line = fadeC(BLACK, 0.16f * strength);
+    for (int y = 0; y < VH; y += 4) DrawRectangle(0, y, VW, 2, line);
+    DrawRectangleGradientV(0, 0, VW, 90, fadeC(BLACK, 0.35f * strength), BLANK);
+    DrawRectangleGradientV(0, VH - 90, VW, 90, BLANK, fadeC(BLACK, 0.35f * strength));
+    DrawRectangleGradientH(0, 0, 120, VH, fadeC(BLACK, 0.3f * strength), BLANK);
+    DrawRectangleGradientH(VW - 120, 0, 120, VH, BLANK, fadeC(BLACK, 0.3f * strength));
+}
 
 // =================================================================== widgets
 void UI::begin(const UIInput &i, float time) {
@@ -193,21 +206,88 @@ MenuAct Menu::title(Game &g, Settings &s, const History &h, const BenchLog &bl, 
 }
 
 MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
+    // ---- attract loop: left alone for a while, the cabinet shows its hall of fame, like an arcade
+    const UIInput &in = ui.in;
+    bool anyInput = in.moved || in.press || in.wheel != 0 || in.up || in.down || in.left || in.right || in.confirm || in.back;
+    idleT = anyInput ? 0 : idleT + GetFrameTime();
+    const float ATTRACT_AT = 20, ATTRACT_LEN = 10;
+    float cyc = idleT > ATTRACT_AT ? fmodf(idleT - ATTRACT_AT, ATTRACT_AT + ATTRACT_LEN) : -1;
+    bool attract = cyc >= 0 && cyc < ATTRACT_LEN;
+    Lifetime L = lifetime(h);
+    long long hi = std::max(L.bestScore, g.scores.empty() ? 0LL : g.scores[0].score);
+    long long last = h.runs.empty() ? 0 : h.runs.back().score;
+
+    // ---- cabinet header: 1UP / HI-SCORE / FREE PLAY
+    auto header = [&]() {
+        text("1UP", 48, 30, 18, C_PINK);
+        text(withCommas(last), 48, 50, 22, C_WHITE);
+        text("HI-SCORE", VW / 2.f, 30, 18, C_YELLOW, 1);
+        text(withCommas(hi), VW / 2.f, 50, 22, C_WHITE, 1);
+        if (fmodf(g.t, 1.2f) < 0.8f) text("FREE PLAY", VW - 48.f, 40, 22, C_CYAN, 2);
+    };
+
+    if (attract) {
+        g.dim(0.72f);
+        header();
+        float a = std::min(1.f, std::min(cyc, ATTRACT_LEN - cyc) * 3);
+        text("HALL OF FAME", VW / 2.f - 3, 104, 72, fadeC(C_PINK, 0.8f * a), 1);
+        text("HALL OF FAME", VW / 2.f + 3, 104, 72, fadeC(C_CYAN, 0.8f * a), 1);
+        text("HALL OF FAME", VW / 2.f, 104, 72, fadeC(C_WHITE, a), 1);
+        static const char *ord[5] = {"1ST", "2ND", "3RD", "4TH", "5TH"};
+        static const Color rc[5] = {C_YELLOW, C_CYAN, C_PINK, C_GREEN, C_PURPLE};
+        float x0 = VW / 2.f - 470;
+        Color hc = fadeC(C_WHITE, 0.5f * a);
+        text("RANK", x0, 220, 18, hc);
+        text("SCORE", x0 + 330, 220, 18, hc, 2);
+        text("WAVE", x0 + 440, 220, 18, hc, 2);
+        text("SHIP", x0 + 490, 220, 18, hc);
+        text("DIFFICULTY", x0 + 640, 220, 18, hc);
+        if (g.scores.empty()) text("NO SCORES YET  -  BE THE FIRST", VW / 2.f, 330, 30, fadeC(C_YELLOW, a), 1);
+        for (size_t i = 0; i < g.scores.size(); i++) {
+            const Game::HiScore &e = g.scores[i];
+            float y = 260 + i * 62.f;
+            // rows slide in one after another
+            float k = clampf(cyc * 4 - i * 0.6f, 0, 1);
+            float dx = (1 - k) * (1 - k) * 300;
+            Color c = fadeC(rc[i], a * k);
+            text(ord[i], x0 - dx, y, 34, c);
+            text(withCommas(e.score), x0 + 330 - dx, y, 34, fadeC(C_WHITE, a * k), 2);
+            text(std::to_string(e.wave), x0 + 440 - dx, y, 34, fadeC(C_CYAN, a * k), 2);
+            text(SHIPS[e.ship].name, x0 + 490 - dx, y + 4, 26, fadeC(SHIPS[e.ship].col, a * k));
+            text(DIFFS[e.diff].name, x0 + 640 - dx, y + 6, 22, fadeC(DIFFS[e.diff].col, a * k));
+        }
+        if (fmodf(g.t, 1.f) < 0.6f) text("PRESS ANY BUTTON", VW / 2.f, VH - 100.f, 30, fadeC(C_YELLOW, a), 1);
+        crtOverlay(1);
+        return MA_NONE;
+    }
+
     float bob = sinf(g.t * 1.3f) * 5;
     const char *title = "NEON RIFT";
-    text(title, VW / 2.f - 4, 56 + bob, 120, fadeC(C_PINK, 0.8f), 1);
-    text(title, VW / 2.f + 4, 56 + bob, 120, fadeC(C_CYAN, 0.8f), 1);
-    text(title, VW / 2.f, 56 + bob, 120, C_WHITE, 1);
-    text("twin-stick neon arena survival", VW / 2.f, 188, 24, C_CYAN, 1);
+    // arcade marquee: the colour ghosts slide apart on a beat, and a light sweep runs across every few seconds
+    float beat = powf(1 - fmodf(g.t * 2.133f, 1.f), 6);  // ~128 bpm, the music's tempo
+    float sp = 4 + beat * 5;
+    text(title, VW / 2.f - sp, 72 + bob, 120, fadeC(C_PINK, 0.8f), 1);
+    text(title, VW / 2.f + sp, 72 + bob, 120, fadeC(C_CYAN, 0.8f), 1);
+    text(title, VW / 2.f, 72 + bob, 120, C_WHITE, 1);
+    float sweep = fmodf(g.t * 0.35f, 1.f) * 1.6f - 0.3f;
+    if (sweep > 0 && sweep < 1) {
+        float sx = VW / 2.f - 330 + sweep * 660;
+        BeginBlendMode(BLEND_ADDITIVE);
+        for (int k = 0; k < 6; k++)
+            DrawLineEx(V(sx + k * 4 - 30, 78 + bob), V(sx + k * 4 + 30, 184 + bob), 3, fadeC(C_WHITE, 0.10f * (1 - fabsf(k - 2.5f) / 3)));
+        EndBlendMode();
+    }
+    text("twin-stick neon arena survival", VW / 2.f, 196, 24, C_CYAN, 1);
+    header();
 
     MenuAct act = MA_NONE;
-    Rectangle b = {VW / 2.f - 180, 226, 360, 48};
+    Rectangle b = {VW / 2.f - 180, 230, 360, 48};
     auto row = [&](const std::string &label, Color c) {
         bool hit = ui.button(b, label, c, 24);
         b.y += 56;
         return hit;
     };
-    if (row("PLAY", C_YELLOW)) act = MA_PLAY;
+    if (row("PLAY", C_YELLOW)) { act = MA_PLAY; snd.coin.play(0.8f); }
     if (row("DAILY RIFT", C_GOLD)) go(SC_DAILY);
     if (row(std::string("HANGAR: ") + SHIPS[g.prof.ship].name, SHIPS[g.prof.ship].col)) go(SC_HANGAR);
     if (row("HOW TO PLAY", C_CYAN)) go(SC_HELP);
@@ -218,10 +298,9 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
 
     // side panels: your stats on the left, the high-score board on the right
     float pw = std::min(360.f, VW / 2.f - 230), lx = VW / 2.f - 210 - pw, rx = VW / 2.f + 210;
-    Lifetime L = lifetime(h);
     panel({lx, 240, pw, 316}, C_CYAN);
     text("YOUR STATS", lx + 24, 258, 22, C_CYAN);
-    text(withCommas(std::max(L.bestScore, g.scores.empty() ? 0LL : g.scores[0].first)), lx + 24, 296, 44, C_WHITE);
+    text(withCommas(hi), lx + 24, 296, 44, C_WHITE);
     text("best score", lx + 24, 342, 18, fadeC(C_WHITE, 0.5f));
     statRow(lx + 24, pw - 48, 386, "Best wave", std::to_string(L.bestWave));
     statRow(lx + 24, pw - 48, 420, "Runs", std::to_string(L.runs));
@@ -229,16 +308,23 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
     statRow(lx + 24, pw - 48, 488, "Time played", clockTime((int)L.seconds));
     statRow(lx + 24, pw - 48, 522, "Medals", std::to_string(g.prof.medalCount()) + " / " + std::to_string(M_COUNT));
 
+    // high scores: each one shows the difficulty it was set on (and the ship)
     panel({rx, 240, pw, 316}, C_PINK);
     text("HIGH SCORES", rx + 24, 258, 22, C_PINK);
     if (g.scores.empty()) text("No runs yet", rx + 24, 302, 20, fadeC(C_WHITE, 0.5f));
     for (size_t i = 0; i < g.scores.size(); i++) {
-        float y = 302 + i * 46.f;
-        text(std::to_string(i + 1), rx + 24, y, 22, i == 0 ? C_YELLOW : fadeC(C_WHITE, 0.5f));
-        text(withCommas(g.scores[i].first), rx + 60, y, 22, C_WHITE);
-        text("wave " + std::to_string(g.scores[i].second), rx + pw - 24, y + 2, 18, fadeC(C_CYAN, 0.8f), 2);
+        const Game::HiScore &e = g.scores[i];
+        float y = 294 + i * 51.f;
+        DrawRectangleRec({rx + 12, y - 2, 4, 44}, DIFFS[e.diff].col);
+        text(std::to_string(i + 1), rx + 26, y, 22, i == 0 ? C_YELLOW : fadeC(C_WHITE, 0.5f));
+        text(withCommas(e.score), rx + 56, y, 22, C_WHITE);
+        text("wave " + std::to_string(e.wave), rx + pw - 24, y + 2, 18, fadeC(C_CYAN, 0.8f), 2);
+        text(DIFF_SHORT[e.diff], rx + 56, y + 25, 15, DIFFS[e.diff].col);
+        text(SHIPS[e.ship].name, rx + pw - 24, y + 25, 15, fadeC(SHIPS[e.ship].col, 0.8f), 2);
     }
+    if (idleT > 2 && fmodf(g.t, 1.f) < 0.6f) text("- PRESS START -", VW / 2.f, VH - 66.f, 22, C_YELLOW, 1);
     text(std::string("v") + VERSION + "   fully offline", VW / 2.f, VH - 36, 16, fadeC(C_WHITE, 0.35f), 1);
+    crtOverlay(0.6f);
     if (ui.in.back) act = canQuit ? MA_NONE : MA_QUIT;  // Android: Back on the main menu leaves the app
     return act;
 }
@@ -470,7 +556,10 @@ MenuAct Menu::historyScreen(Game &, const History &h) {
         if (i % 2 == 0) DrawRectangleRec({tx + 12, ry - 5, tw - 24, 34}, fadeC(C_WHITE, 0.04f));
         DrawRectangleRec({tx + 12, ry - 5, 4, 34}, r.mode == 1 ? C_GOLD : DIFFS[r.diff].col);  // difficulty strip
         Color c = r.score == best && best > 0 ? C_YELLOW : C_WHITE;
-        text(shortDate(r.when) + (r.mode == 1 ? "  daily" : "") + (r.quit ? "  (quit)" : ""), cDate, ry, 19, fadeC(C_WHITE, 0.7f));
+        text(shortDate(r.when), cDate, ry, 19, fadeC(C_WHITE, 0.7f));
+        int rd = std::clamp(r.diff, 0, DIFF_COUNT - 1);
+        text(std::string(r.mode == 1 ? "DAILY" : DIFF_SHORT[rd]) + (r.quit ? " (quit)" : ""), cDate + 132, ry + 3, 14,
+             r.mode == 1 ? C_GOLD : DIFFS[rd].col);
         text(withCommas(r.score), cScore, ry, 19, c, 2);
         text(std::to_string(r.wave), cWave, ry, 19, C_CYAN, 2);
         text(std::to_string(r.kills), cKills, ry, 19, C_WHITE, 2);
@@ -482,7 +571,7 @@ MenuAct Menu::historyScreen(Game &, const History &h) {
     if (ui.button({VW / 2.f - 440, by, 240, 56}, "< NEWER", C_CYAN, 22, histPage > 0)) histPage--;
     if (ui.button({VW / 2.f - 120, by, 240, 56}, "BACK", C_CYAN)) { go(SC_MAIN); return act; }
     if (ui.button({VW / 2.f + 200, by, 240, 56}, "OLDER >", C_CYAN, 22, histPage < pages - 1)) histPage++;
-    text("Left strip colour = difficulty, gold = Daily Rift", tx + 24, 148, 18, fadeC(C_WHITE, 0.5f));
+    text("Colour = difficulty, gold = Daily Rift", tx + 200, 150, 16, fadeC(C_WHITE, 0.5f));
     text("page " + std::to_string(histPage + 1) + " of " + std::to_string(pages), tx + tw - 24, 148, 18, fadeC(C_WHITE, 0.5f), 2);
     if (ui.in.back) go(SC_MAIN);
     return act;

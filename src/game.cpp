@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include <sstream>
 
 #include <fstream>
 
@@ -12,30 +13,41 @@ const DiffInfo DIFFS[DIFF_COUNT] = {
     {"ULTRA-OVERLOAD", "OVERLOAD with ONE life and no extra lives. One death ends it. Score x3", C_PINK, 1, 1.6f, 1.25f, 1.25f, 1.30f, 3.0f, false},
 };
 
+// One "score wave difficulty ship" per line. Files from before 1.4.0 have only score and wave: those
+// runs were most likely on the default difficulty, so that is what they show.
 void Game::loadScores() {
     scores.clear();
     std::ifstream f(scorePath);
-    long long s; int w;
-    while (f >> s >> w) scores.push_back({s, w});
-    std::sort(scores.begin(), scores.end(), [](auto &a, auto &b) { return a.first > b.first; });
+    std::string line;
+    while (std::getline(f, line)) {
+        std::istringstream ls(line);
+        HiScore h;
+        if (!(ls >> h.score >> h.wave)) continue;
+        if (!(ls >> h.diff)) h.diff = DIFF_DEFAULT;
+        if (!(ls >> h.ship)) h.ship = 0;
+        h.diff = std::clamp(h.diff, 0, DIFF_COUNT - 1);
+        h.ship = std::clamp(h.ship, 0, SH_COUNT - 1);
+        scores.push_back(h);
+    }
+    std::stable_sort(scores.begin(), scores.end(), [](auto &a, auto &b) { return a.score > b.score; });
     if (scores.size() > 5) scores.resize(5);
 }
 
-int Game::submitScore(long long s, int w) {
+int Game::submitScore(long long s, int w, int d, int sh) {
     if (s <= 0) return -1;
-    scores.push_back({s, w});
-    std::stable_sort(scores.begin(), scores.end(), [](auto &a, auto &b) { return a.first > b.first; });
+    scores.push_back({s, w, d, sh});
+    std::stable_sort(scores.begin(), scores.end(), [](auto &a, auto &b) { return a.score > b.score; });
     int r = -1;
     for (size_t i = 0; i < scores.size(); i++)
-        if (scores[i].first == s && scores[i].second == w) { r = (int)i; break; }
+        if (scores[i].score == s && scores[i].wave == w && scores[i].diff == d) { r = (int)i; break; }
     if (scores.size() > 5) scores.resize(5);
     if (r >= 5) r = -1;
     std::ofstream f(scorePath);
-    for (auto &e : scores) f << e.first << " " << e.second << "\n";
+    for (auto &e : scores) f << e.score << " " << e.wave << " " << e.diff << " " << e.ship << "\n";
     return r;
 }
 
-long long Game::best() const { return scores.empty() ? 0 : std::max(scores[0].first, score); }
+long long Game::best() const { return scores.empty() ? 0 : std::max(scores[0].score, score); }
 
 void Game::addP(Vector2 p, Vector2 v, Color c, float life, float size) {
     if (parts.size() > 5000) return;
@@ -741,7 +753,7 @@ void Game::update(float dt, const Input &in) {
     if (gameOverT >= 0) {
         gameOverT -= dt;
         if (gameOverT < 0) {
-            rank = daily ? -1 : submitScore(score, wave);  // the daily has its own best, in the profile
+            rank = daily ? -1 : submitScore(score, wave, diff, ship);  // the daily has its own best, in the profile
             state = S_OVER;
             overScreenT = 0;
             gameOverT = -1;
@@ -806,7 +818,75 @@ void Game::drawEnemy(const Enemy &e) {
     }
 }
 
+// Space behind the arena: three layers of drifting stars with a little parallax, slow nebula clouds and the
+// odd shooting star. It fades out while a boss is on screen, so the fight owns the stage, and comes back after.
+// Uses its own random generator: the game's sequence (and so the Daily Rift) must not change.
+void Game::drawSpace() {
+    struct Star { float x, y, depth, tw, size; Color c; };
+    static std::vector<Star> stars;
+    static float lastT = 0, shootT = 4, shootAge = -1;
+    static Vector2 shootP, shootV;
+    static std::mt19937 sr(4242u);
+    auto sf = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(sr); };
+    if (stars.empty()) {
+        static const Color tint[4] = {{255, 255, 255, 255}, {170, 200, 255, 255}, {255, 200, 230, 255}, {200, 255, 240, 255}};
+        for (int i = 0; i < 260; i++) {
+            float d = i < 160 ? 0.25f : (i < 230 ? 0.55f : 1.f);
+            stars.push_back({sf(0, 1), sf(0, 1), d, sf(0, 2 * PI), d < 0.5f ? 1.2f : (d < 1 ? 1.7f : 2.4f), tint[(int)sf(0, 3.99f)]});
+        }
+    }
+    float dt = clampf(t - lastT, 0, 0.1f);
+    lastT = t;
+    bool bossOn = (state == S_PLAY || state == S_UPGRADE) && boss.active && !boss.dying;
+    spaceA += ((bossOn ? 0.f : 1.f) - spaceA) * std::min(1.f, dt * 1.2f);
+    if (spaceA < 0.01f) return;
+    float A = spaceA;
+    Vector2 par = (state == S_TITLE ? V(sinf(t * 0.1f) * 200, cosf(t * 0.07f) * 120) : pl.p - V(VW / 2.f, VH / 2.f)) * -0.04f;
+
+    BeginBlendMode(BLEND_ADDITIVE);
+    // nebulae: big soft clouds drifting on slow orbits
+    static const Color neb[3] = {{120, 40, 200, 255}, {200, 40, 130, 255}, {30, 80, 200, 255}};
+    for (int k = 0; k < 3; k++) {
+        float a = t * (0.013f + k * 0.006f) + k * 2.1f;
+        Vector2 c = V(VW * (0.5f + 0.32f * cosf(a)), VH * (0.5f + 0.28f * sinf(a * 1.3f))) + par * 0.5f;
+        float r = 330 + 70 * sinf(t * 0.05f + k);
+        DrawCircleGradient(c, r, fadeC(neb[k], 0.14f * A), BLANK);
+        DrawCircleGradient(c + V(r * 0.4f, -r * 0.2f), r * 0.6f, fadeC(neb[(k + 1) % 3], 0.09f * A), BLANK);
+    }
+    // stars: far ones drift slowly, near ones faster; each twinkles on its own phase
+    for (auto &s : stars) {
+        float x = fmodf(s.x * VW - t * 9 * s.depth + par.x * s.depth * 2 + VW * 4, (float)VW);
+        float y = fmodf(s.y * VH + par.y * s.depth * 2 + VH * 4, (float)VH);
+        float tw = 0.55f + 0.45f * sinf(t * (1.3f + s.depth * 2) + s.tw);
+        float a = (0.25f + 0.55f * s.depth) * tw * A;
+        DrawRectangleV(V(x - s.size / 2, y - s.size / 2), V(s.size, s.size), fadeC(s.c, a));
+        if (s.depth >= 1 && tw > 0.9f) {  // the nearest, brightest ones get a little cross flare
+            DrawRectangleV(V(x - 4, y - 0.5f), V(8, 1), fadeC(s.c, a * 0.5f));
+            DrawRectangleV(V(x - 0.5f, y - 4), V(1, 8), fadeC(s.c, a * 0.5f));
+        }
+    }
+    // a shooting star every several seconds
+    shootT -= dt;
+    if (shootT <= 0 && shootAge < 0) {
+        shootP = V(sf(VW * 0.1f, VW * 0.9f), sf(-20, VH * 0.4f));
+        shootV = dirv(sf(0.35f, 0.75f) + (sf(0, 1) < 0.5f ? 0 : PI - 1.1f)) * sf(700, 1000);
+        shootAge = 0;
+        shootT = sf(5, 11);
+    }
+    if (shootAge >= 0) {
+        shootAge += dt;
+        shootP += shootV * dt;
+        float a = sinf(clampf(shootAge / 0.9f, 0, 1) * PI) * A;
+        Vector2 tail = shootP - norm(shootV) * 120;
+        DrawLineEx(tail, shootP, 2.5f, fadeC(C_CYAN, 0.25f * a));
+        DrawLineEx(shootP - norm(shootV) * 50, shootP, 1.5f, fadeC(C_WHITE, 0.8f * a));
+        if (shootAge > 0.9f) shootAge = -1;
+    }
+    EndBlendMode();
+}
+
 void Game::drawWorld() {
+    drawSpace();
     BeginBlendMode(BLEND_ADDITIVE);
     grid.draw(overT > 0 ? Color{90, 70, 20, 255} : C_GRID);
     EndBlendMode();

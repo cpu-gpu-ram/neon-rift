@@ -8,7 +8,7 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 
 ## Download
 
-**Android:** [`android/release/NeonRift-1.3.0.apk`](android/release/NeonRift-1.3.0.apk), also attached to the [latest release](../../releases/latest).
+**Android:** [`android/release/NeonRift-1.4.0.apk`](android/release/NeonRift-1.4.0.apk), also attached to the [latest release](../../releases/latest).
 
 - Android 7.0 or newer, on arm64, armv7 or x86_64.
 - Fully offline: the app requests **no permissions**, so it can't use the network.
@@ -27,8 +27,10 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 - **Twelve upgrades.** You choose one of three cards after waves 2, 5, 7, 10 and so on.
 - **Scoring.** A combo multiplier goes up to x20. Collectable shards fill the overdrive meter. Pickups give weapon levels 1 to 5, shields, bombs and extra lives.
 - **Effects.** Bloom, chromatic aberration on big hits, a spring-mass grid that ripples, screen shake, hit-stop and slow motion.
-- **Sound.** Synthesised sound effects, plus a looping synth track whose layers mix in by game state.
-- **High scores.** The top 5 are saved on the device, plus your Daily Rift results and medals.
+- **Sound.** Synthesised sound effects, plus a looping synth track whose layers mix in by game state. A space ambience (drone, drifting pad, solar wind, distant twinkles) plays on the menus and between boss fights.
+- **Space backdrop.** Drifting stars in three layers, slow nebula clouds and the odd shooting star behind the grid. It fades out while a boss is on screen.
+- **Arcade cabinet menu.** 1UP and HI-SCORE header, FREE PLAY, CRT scanlines, and a Hall of Fame attract screen when the menu is left alone.
+- **High scores.** The top 5 are saved on the device, each with the difficulty and ship it was set on, plus your Daily Rift results and medals. The history list shows every run's difficulty too.
 
 | Desktop | Android |
 |---|---|

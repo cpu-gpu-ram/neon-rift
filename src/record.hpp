@@ -16,7 +16,7 @@ struct Recorder {
   private:
     void *pipe = nullptr;
     int fps = 30;
-    long long written = 0;
+    long long written = 0, unique = 0;  // frames sent to ffmpeg; frames that were not repeats
     double base = 0, segStart = 0;  // recorded seconds before this segment; when this segment began
     bool on = false;
 };
