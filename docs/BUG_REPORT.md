@@ -28,7 +28,7 @@ CRT overlay, credit blip), high scores keep difficulty and ship, history rows na
 - Old two-column score files load and show as the default difficulty (tested with a hand-made file).
 - APK 1.4.0 built (0 warnings in game code) and run on the emulator: menu, a run and game over, no crash.
 - Bug 18 (fixed): on the history screen the colour legend was drawn on top of the RECENT RUNS heading.
-- Needs a human: how the ambience sounds on real speakers and phone speakers (level is set by ear-free maths: 0.42 x music level).
+- Needs a human: how loud the ambience feels on real speakers and phone speakers (it is mixed at 0.42 of the music level; not checked by ear).
 
 ## Test runs
 
