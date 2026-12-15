@@ -14,6 +14,8 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 - Fully offline: the app requests **no permissions**, so it can't use the network.
 - To install, send the APK to your phone (with LocalSend, for example), open it, and allow "install unknown apps" when asked.
 
+**Windows:** a zip with `neon_rift.exe` is built by the "Windows build" GitHub Action (Actions tab > Windows build > Run workflow), and is attached to each new release. Unzip it and run `neon_rift.exe`; keep the `assets` folder next to it.
+
 **Linux:** build from source (below).
 
 ## Features
@@ -27,6 +29,7 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 - **Twelve upgrades.** You choose one of three cards after waves 2, 5, 7, 10 and so on.
 - **Scoring.** A combo multiplier goes up to x20. Collectable shards fill the overdrive meter. Pickups give weapon levels 1 to 5, shields, bombs and extra lives.
 - **Effects.** Bloom, chromatic aberration on big hits, a spring-mass grid that ripples, screen shake, hit-stop and slow motion.
+- **Comfort and accessibility** (Settings). Screen shake from 0 to 100%. "Flashes on big hits" off removes the white flashes, the colour split and the strobing of a dying boss. **Colours** has two colour-blind palettes, red-green and blue-yellow; each was chosen by simulating that kind of colour blindness and pushing apart the colours that were hardest to tell apart.
 - **Sound.** Synthesised sound effects, plus a looping synth track whose layers mix in by game state. A space ambience (drone, drifting pad, solar wind, distant twinkles) plays on the menus and between boss fights.
 - **Space backdrop.** Drifting stars in three layers, slow nebula clouds and the odd shooting star behind the grid. It fades out while a boss is on screen.
 - **Arcade cabinet menu.** 1UP and HI-SCORE header, FREE PLAY, CRT scanlines, and a Hall of Fame attract screen when the menu is left alone.

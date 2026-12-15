@@ -27,6 +27,8 @@ struct Options {
     std::string shots, iconDir;
     unsigned seed = 0;
     int diff = -1;  // --diff: overrides the saved difficulty (0-based here)
+    int palette = -1;  // --palette 0-2: overrides the saved colour palette
+    int flashes = -1;  // --no-flashes sets this to 0
     int ship = -1;  // --ship: fly this ship (0-3), locked or not
     bool daily = false;  // --daily: test runs are Daily Rifts
     std::string record;  // --record OUT.mp4: play and record the trailer
@@ -49,6 +51,8 @@ static Options parseArgs(int argc, char **argv) {
         else if (a == "--shots" && more) o.shots = argv[++i];
         else if (a == "--seed" && more) o.seed = (unsigned)atoi(argv[++i]);
         else if (a == "--diff" && more) o.diff = std::max(1, std::min(5, atoi(argv[++i]))) - 1;
+        else if (a == "--palette" && more) o.palette = std::max(0, std::min(PAL_COUNT - 1, atoi(argv[++i])));
+        else if (a == "--no-flashes") o.flashes = 0;
         else if (a == "--make-icons" && more) o.iconDir = argv[++i];
         else if (a == "--ship" && more) o.ship = std::max(0, std::min(3, atoi(argv[++i])));
         else if (a == "--daily") o.daily = true;
@@ -141,6 +145,9 @@ int main(int argc, char **argv) {
     set.path = dataDir() + "neon_rift_settings" + suffix + ".txt";
     set.load();
     if (opt.diff >= 0) set.difficulty = opt.diff;
+    if (opt.palette >= 0) set.palette = opt.palette;
+    if (opt.flashes == 0) set.flashes = false;
+    int appliedPalette = -1;
     History hist;
     hist.path = dataDir() + "neon_rift_history" + suffix + ".txt";
     hist.load();
@@ -519,6 +526,8 @@ int main(int argc, char **argv) {
         }
         if (IsKeyPressed(KEY_M)) muted = !muted;
         if (!test && !opt.bench) set.applyAudio(muted);
+        if (set.palette != appliedPalette) { applyPalette(set.palette); appliedPalette = set.palette; }
+        g_calmFlashes = !set.flashes;
         if (set.touchScale() != lastTouchScale || set.leftHanded != lastLefty) {
             tc.layout(set.touchScale(), set.leftHanded);
             lastTouchScale = set.touchScale();
