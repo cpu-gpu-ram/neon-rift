@@ -60,7 +60,7 @@ static uint64_t mix(uint64_t x) {  // splitmix64: a good spread from consecutive
 int todayKey() {
     time_t now = time(nullptr);
     tm lt{};
-    localtime_r(&now, &lt);
+    localTimeOf(&now, &lt);
     return (lt.tm_year + 1900) * 10000 + (lt.tm_mon + 1) * 100 + lt.tm_mday;
 }
 

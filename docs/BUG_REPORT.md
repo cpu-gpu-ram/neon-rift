@@ -137,12 +137,28 @@ I checked the screenshots from every run by eye.
 - **Cause:** behind a lock screen X11 never reports a new window as visible, and GLFW waits for that in a loop.
 - **Fix:** `NR_HIDDEN_WINDOW=1` creates the test window hidden. Rendering and screenshots still work.
 
+### 18. Windows build failed: `localtime_r` doesn't exist there (medium, portability)
+
+`meta.cpp` (Daily Rift date) and `settings.cpp` (history dates) called `localtime_r`, which MinGW doesn't have.
+Fixed with `localTimeOf()` in `common.hpp`, which uses `localtime_s` on Windows. Found by cross-compiling.
+
+### 19. Dying bosses strobed even with flashes turned off (medium, accessibility)
+
+The boss death animation flickered between its colour and white about 8 times a second, and the
+"Flashes on big hits" setting didn't cover it. Strobing in that range is what photosensitive players need gone.
+With flashes off it now holds a steady blend (`strobe()` in `common.hpp`).
+
 ### Test tooling changes (not player-facing)
 - `--diff 1-5` picks the difficulty for a test run. The autotest prints the tier and fails if a run has the wrong tier or more lives than the tier allows.
 - God mode now counts the hits it absorbs and gives the same short grace period a respawn would. This stops one collision being counted many times.
 - **Measurement note:** comparing deaths between tiers was misleading. On easy, the bot's 5 lives carry it into harder late waves, so it died more there than on normal. Hits absorbed in god mode were also too few to compare, because the bot dodges almost perfectly. Kills per minute was the measure that clearly showed the difference.
 
+- `--palette 0-2` and `--no-flashes` set those options for a test run without touching the saved settings.
+
 ## Not verified (needs a human or hardware)
+
+- The Windows .exe was cross-compiled and links, but hasn't been run on a real Windows PC yet.
+- The colour-blind palettes are checked by simulation, not yet by colour-blind players.
 
 1. **How each tier feels to a human.** The bot reacts instantly, so it can't judge whether ULTRA-NEON or OVERLOAD feel fair. The numbers are in the `DIFFS` table at the top of `src/game.cpp`.
 1. **Feel and difficulty.** The second Warden (wave 10) killed the bot 11 times and may be too hard. The tuning is in `startBoss` and `updateBoss`.

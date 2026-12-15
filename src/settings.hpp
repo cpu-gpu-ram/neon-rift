@@ -7,7 +7,8 @@ struct Settings {
     int master = 10, music = 6, sfx = 8;  // volumes, 0..10
     int shake = 4;                        // screen shake, 0..4 (0%..100%)
     int bloom = 2;                        // 0 off, 1 low, 2 high
-    bool flashes = true;                  // screen flashes and colour split on big hits
+    bool flashes = true;                  // screen flashes and colour split on big hits, boss death strobe
+    int palette = 0;                      // Palette in common.hpp: normal, red-green, blue-yellow
     bool showFps = false;
     bool fullscreen = true;               // desktop only
     int touchSize = 1;                    // 0 small, 1 medium, 2 large

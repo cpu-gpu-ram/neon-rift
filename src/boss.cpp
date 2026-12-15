@@ -680,7 +680,7 @@ void Game::drawWarden() {
             neonLine(b.p + dirv(a) * 50, b.p + dirv(a) * 72, fadeC(C_ORANGE, 0.3f), 2);
         }
     }
-    Color cc = b.flash > 0 ? C_WHITE : (b.dying ? mixC(C_PINK, C_WHITE, fmodf(t * 8, 1.f)) : C_PINK);
+    Color cc = b.flash > 0 ? C_WHITE : (b.dying ? mixC(C_PINK, C_WHITE, strobe(t)) : C_PINK);
     neonShape(b.p, HEX, 6, -b.ang * 1.5f, 48, cc, 3.5f);
     neonShape(b.p, HEX, 6, b.ang * 2.2f, 28, fadeC(cc, 0.7f), 2.5f);
     DrawCircleV(b.p, 12 + sinf(t * 8) * 3, fadeC(open ? C_WHITE : C_PINK, 0.9f));
@@ -693,7 +693,7 @@ void Game::drawWarden() {
 void Game::drawCoil() {
     const Boss &b = boss;
     bool open = b.coreOpen();
-    Color base = b.dying ? mixC(C_GREEN, C_WHITE, fmodf(t * 8, 1.f)) : C_GREEN;
+    Color base = b.dying ? mixC(C_GREEN, C_WHITE, strobe(t)) : C_GREEN;
     // lunge telegraph
     if (!b.dying && b.enter <= 0 && b.pattern == 1 && b.windup > 0 && fmodf(t * 10, 1.f) < 0.6f) {
         Vector2 d = dirv(b.heading);
@@ -745,7 +745,7 @@ void Game::drawPrism() {
         neonShape(b.blinkTo, TRI, 3, -t * 4, 20, fadeC(C_PURPLE, 0.5f), 1.5f);
     }
     bool vent = b.vent > 0;
-    Color c = b.flash > 0 ? C_WHITE : (b.dying ? mixC(C_PURPLE, C_WHITE, fmodf(t * 8, 1.f)) : vent ? C_YELLOW : C_PURPLE);
+    Color c = b.flash > 0 ? C_WHITE : (b.dying ? mixC(C_PURPLE, C_WHITE, strobe(t)) : vent ? C_YELLOW : C_PURPLE);
     neonShape(b.p, TRI, 3, b.ang, 58, c, 3.5f);
     neonShape(b.p, TRI, 3, -b.ang * 1.7f + PI, 34, fadeC(c, 0.7f), 2.5f);
     for (int k = 0; k < 3; k++) DrawCircleV(b.p + dirv(b.ang + k * 2 * PI / 3) * 63, 5, c);
@@ -762,7 +762,7 @@ void Game::drawHive() {
         DrawCircleV(q, 9, C_ORANGE);
         DrawCircleV(q, 4, C_WHITE);
     }
-    Color c = b.flash > 0 ? C_WHITE : (b.dying ? mixC(C_ORANGE, C_WHITE, fmodf(t * 8, 1.f)) : C_ORANGE);
+    Color c = b.flash > 0 ? C_WHITE : (b.dying ? mixC(C_ORANGE, C_WHITE, strobe(t)) : C_ORANGE);
     neonShape(b.p, HEX, 6, b.ang, 62, c, 3.5f);
     for (int k = 0; k < 6; k++) neonShape(b.p + dirv(b.ang + k * PI / 3 + PI / 6) * 40, HEX, 6, b.ang, 15, fadeC(C_GOLD, 0.7f), 2);
     DrawCircleV(b.p, 13 + sinf(t * 5) * 3, fadeC(C_YELLOW, 0.9f));

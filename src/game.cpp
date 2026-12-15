@@ -444,7 +444,7 @@ void Game::firePlayer(Vector2 aim) {
 
 void Game::collectPickup(Pickup &k) {
     static const char *names[4] = {"WEAPON UP", "SHIELD", "+1 BOMB", "+1 LIFE"};
-    static const Color cols[4] = {C_YELLOW, C_CYAN, C_ORANGE, C_GREEN};
+    const Color cols[4] = {C_YELLOW, C_CYAN, C_ORANGE, C_GREEN};
     std::string label = names[k.kind];
     switch (k.kind) {
         case 0:
@@ -902,7 +902,7 @@ void Game::drawWorld() {
     }
     EndBlendMode();
     static const char *lt[4] = {"W", "S", "B", "+"};
-    static const Color pc[4] = {C_YELLOW, C_CYAN, C_ORANGE, C_GREEN};
+    const Color pc[4] = {C_YELLOW, C_CYAN, C_ORANGE, C_GREEN};
     for (auto &k : pickups) {
         if (k.life < 3 && fmodf(k.life * 6, 1.f) < 0.5f) continue;
         float s = 17 + sinf(k.t * 6) * 2;

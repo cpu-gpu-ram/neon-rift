@@ -1,4 +1,5 @@
 #include "settings.hpp"
+#include "common.hpp"
 
 #include <algorithm>
 #include <ctime>
@@ -23,6 +24,7 @@ void Settings::load() {
         else if (k == "shake") shake = in(0, 4);
         else if (k == "bloom") bloom = in(0, 2);
         else if (k == "flashes") flashes = v != 0;
+        else if (k == "palette") palette = in(0, PAL_COUNT - 1);
         else if (k == "fps") showFps = v != 0;
         else if (k == "fullscreen") fullscreen = v != 0;
         else if (k == "touch_size") touchSize = in(0, 2);
@@ -35,7 +37,7 @@ void Settings::save() const {
     if (path.empty()) return;
     std::ofstream f(path);
     f << "master=" << master << "\nmusic=" << music << "\nsfx=" << sfx << "\nshake=" << shake << "\nbloom=" << bloom
-      << "\nflashes=" << flashes << "\nfps=" << showFps << "\nfullscreen=" << fullscreen << "\ntouch_size=" << touchSize
+      << "\nflashes=" << flashes << "\npalette=" << palette << "\nfps=" << showFps << "\nfullscreen=" << fullscreen << "\ntouch_size=" << touchSize
       << "\nleft_handed=" << leftHanded << "\ndifficulty=" << difficulty << "\n";
 }
 
@@ -119,7 +121,7 @@ void BenchLog::add(const BenchRecord &r) {
 std::string shortDate(long long when) {
     time_t t = (time_t)when;
     struct tm lt {};
-    localtime_r(&t, &lt);
+    localTimeOf(&t, &lt);
     char buf[32];
     strftime(buf, sizeof buf, "%b %d %H:%M", &lt);
     return buf;

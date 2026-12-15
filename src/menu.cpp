@@ -234,7 +234,7 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
         text("HALL OF FAME", VW / 2.f + 3, 104, 72, fadeC(C_CYAN, 0.8f * a), 1);
         text("HALL OF FAME", VW / 2.f, 104, 72, fadeC(C_WHITE, a), 1);
         static const char *ord[5] = {"1ST", "2ND", "3RD", "4TH", "5TH"};
-        static const Color rc[5] = {C_YELLOW, C_CYAN, C_PINK, C_GREEN, C_PURPLE};
+        const Color rc[5] = {C_YELLOW, C_CYAN, C_PINK, C_GREEN, C_PURPLE};
         float x0 = VW / 2.f - 470;
         Color hc = fadeC(C_WHITE, 0.5f * a);
         text("RANK", x0, 220, 18, hc);
@@ -482,6 +482,8 @@ MenuAct Menu::settingsScreen(Game &g, Settings &s, bool desktop) {
     ui.choice({rx, y, cw, h}, "Glow", s.bloom, bloom, 3); y += step;
     ui.slider({rx, y, cw, h}, "Screen shake", s.shake, 0, 4, pct(s.shake, 4)); y += step;
     ui.toggle({rx, y, cw, h}, "Flashes on big hits", s.flashes); y += step;
+    static const char *palettes[PAL_COUNT] = {"Normal", "Red-green", "Blue-yellow"};
+    ui.choice({rx, y, cw, h}, "Colours", s.palette, palettes, PAL_COUNT); y += step;
     ui.toggle({rx, y, cw, h}, "Show FPS", s.showFps); y += step;
     if (desktop) { ui.toggle({rx, y, cw, h}, "Fullscreen", s.fullscreen); y += step; }
 
