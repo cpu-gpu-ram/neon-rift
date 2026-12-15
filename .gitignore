@@ -10,3 +10,16 @@ neon_rift_profile*.txt
 neon_rift_*_test.txt
 /shots/
 /memory.txt
+
+# secrets: never commit signing keys, passwords or tokens
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.pass
+*.pass
+.env
+.env.*
+*.token
