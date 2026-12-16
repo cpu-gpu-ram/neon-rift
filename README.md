@@ -25,7 +25,11 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 - **The Daily Rift.** A run with two rules that change every day and are the same for everyone, such as GLASS CANNON, SWARM, RICOCHET or LAST LIFE. It keeps today's best, your recent days and how many days in a row you've played.
 - **Five difficulty levels** (Settings, modelled on DOOM Eternal's): JUST HERE FOR THE GLOW, BURN ME BRIGHT (normal), ULTRA-NEON, OVERLOAD, and ULTRA-OVERLOAD, which gives you one life and no extra lives, so one death ends the run. Harder levels mean faster, more aggressive enemies, more of them, fewer lives and a bigger score multiplier (x0.5 up to x3).
 - **Seven enemy types.** Splitting rocks, homing seekers, weavers that dodge your shots, gunners that charge and fire bursts, splitters that burst into minis, and gravity wells that bend you, your bullets and the background grid.
-- **The Warden.** A boss every 5 waves. It has six armour plates and a shielded core that opens once three plates are destroyed. It cycles through four attack patterns (spiral, rings, aimed volleys, summons), enrages below 40% health, and returns tougher each time.
+- **Four bosses**, one every 5 waves in turn, each returning tougher (MK 2, MK 3...) after all four have been beaten:
+  - **The Warden** has six armour plates and a shielded core that opens once three plates are destroyed. It cycles through spirals, rings, aimed volleys and summons, and enrages below 40% health.
+  - **The Coil** lunges and constricts. Break its glowing body nodes, then hit the head.
+  - **The Prism** sweeps lasers and laser grids, and takes full damage only while it vents.
+  - **The Hive** is shielded by drones that dive at you, and fires mortars that burst into rings.
 - **Twelve upgrades.** You choose one of three cards after waves 2, 5, 7, 10 and so on.
 - **Scoring.** A combo multiplier goes up to x20. Collectable shards fill the overdrive meter. Pickups give weapon levels 1 to 5, shields, bombs and extra lives.
 - **Effects.** Bloom, chromatic aberration on big hits, a spring-mass grid that ripples, screen shake, hit-stop and slow motion.
