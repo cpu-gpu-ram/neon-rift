@@ -24,6 +24,7 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 - **Fifteen medals** to chase: reach wave 20, hold a x10 multiplier, clear a wave without a hit, wipe 30 bullets with one bomb, beat all four bosses, and more. A card pops up when you earn one.
 - **The Daily Rift.** A run with two rules that change every day and are the same for everyone, such as GLASS CANNON, SWARM, RICOCHET or LAST LIFE. It keeps today's best, your recent days and how many days in a row you've played.
 - **Five difficulty levels** (Settings, modelled on DOOM Eternal's): JUST HERE FOR THE GLOW, BURN ME BRIGHT (normal), ULTRA-NEON, OVERLOAD, and ULTRA-OVERLOAD, which gives you one life and no extra lives, so one death ends the run. Harder levels mean faster, more aggressive enemies, more of them, fewer lives and a bigger score multiplier (x0.5 up to x3).
+- **Plugins.** Drop a folder of plain text files into `plugins/` to add your own ships and difficulty tiers, no coding needed. **Hangar → Plugins** switches them on and off and shows anything that was skipped. The full guide, written so you can hand it to your own AI and say "make me a plugin", is [docs/MODDING.md](docs/MODDING.md). An example is in `plugins/example-prism-pack`.
 - **Seven enemy types.** Splitting rocks, homing seekers, weavers that dodge your shots, gunners that charge and fire bursts, splitters that burst into minis, and gravity wells that bend you, your bullets and the background grid.
 - **Four bosses**, one every 5 waves in turn, each returning tougher (MK 2, MK 3...) after all four have been beaten:
   - **The Warden** has six armour plates and a shielded core that opens once three plates are destroyed. It cycles through spirals, rings, aimed volleys and summons, and enrages below 40% health.
@@ -81,7 +82,7 @@ You need the Android SDK (`platforms;android-35`, build-tools) and NDK under `~/
 make test
 ```
 
-A bot plays the real game at a fixed 60 Hz timestep, once with keyboard input and once through the touch controls. It checks every entity for invalid positions, saves screenshots and prints a report. The exit code is 0 on pass and 2 on fail. Options: `--autotest SECONDS [--god] [--touch] [--wave N] [--shots DIR] [--seed N] [--diff 1-5] [--ship 0-3] [--daily]`.
+A bot plays the real game at a fixed 60 Hz timestep, once with keyboard input and once through the touch controls. It checks every entity for invalid positions, saves screenshots and prints a report. The exit code is 0 on pass and 2 on fail. Options: `--autotest SECONDS [--god] [--touch] [--wave N] [--shots DIR] [--seed N] [--diff N] [--ship N] [--daily] [--plugins DIR]`. Plugin tiers follow the five built-in ones (6 and up) and plugin ships follow the four built-in ones (4 and up). `./neon_rift --check-plugins --plugins DIR` checks plugins without opening a window (exit code 1 if anything was skipped).
 `--ship` flies a ship even if it is still locked, and `--daily` makes the bot's runs Daily Rifts. On a machine whose screen is
 locked, set `NR_HIDDEN_WINDOW=1`: X11 never shows a new window behind a lock screen, and the test would wait for it.
 

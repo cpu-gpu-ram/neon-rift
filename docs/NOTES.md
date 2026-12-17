@@ -11,6 +11,21 @@ Handoff notes from the laptop sessions, written 2026-12-15 at version 1.4.0. The
 - **Half-done:** nothing. There was no unpushed game code on the laptop when this was written.
 - **Known open bugs:** none recorded.
 
+## Plugins (2026-12-17)
+
+The owner wanted players to be able to make plugins, with a guide they can hand to their own AI. `docs/MODDING.md` is that
+guide and also covers the loader for developers.
+
+- `src/plugins.cpp`: text files in `plugins/<id>/` add `[ship]` and `[difficulty]` sections. `SHIPS` and `DIFFS` are now
+  vectors with the built-in entries first; use `numShips()` and `numDiffs()`. A plugin ship has a `base` (one of the four
+  built-in ships); gameplay code uses `shipKind(ship)`, and `newGame` scales it with the ship's multipliers.
+- Plugins load before the settings and the profile. Tests, the benchmark and recordings only load folders named with
+  `--plugins`. Switched-off plugins are listed in `neon_rift_plugins_off.txt`.
+- Hangar: four ships a page with arrows, and a PLUGINS tab that toggles plugins (applies on the next start).
+- `--check-plugins` prints the report before any window opens; exit code 1 if any section was skipped.
+- `--diff` and `--ship` now accept plugin numbers (tiers 6 and up, ships 4 and up).
+- Not checked: the Android build with plugins.
+
 ## Build and test
 
 - C++17 and raylib. The laptop uses Arch's raylib 6.x. The Android script clones raylib 6.0 itself.

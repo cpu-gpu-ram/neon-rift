@@ -7,7 +7,7 @@
 #include <fstream>
 
 // ------------------------------------------------------------------ ships ---
-const ShipInfo SHIPS[SH_COUNT] = {
+std::vector<ShipInfo> SHIPS = {
     {"VECTOR", "All-rounder", "Balanced guns and handling. Weapon power widens the fan.", C_CYAN,
      4, {{22, 0}, {-14, -13}, {-7, 0}, {-14, 13}}, -1, {3, 3, 3, 3}},
     {"LANCE", "Piercing rail", "Narrow, heavy shots that pierce. Hits harder, fires slower.", C_YELLOW,

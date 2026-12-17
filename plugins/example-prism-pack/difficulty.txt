@@ -1,0 +1,13 @@
+[difficulty]
+name = SLOW BURN
+description = Fewer, slower enemies and 4 lives. A gentle warm-up. Score x0.75
+color_r = 120
+color_g = 200
+color_b = 255
+lives = 4
+respawn_shield = 3
+enemy_speed = 0.9
+enemy_bullet_speed = 0.9
+enemy_count = 0.9
+score = 0.75
+extra_lives = 1

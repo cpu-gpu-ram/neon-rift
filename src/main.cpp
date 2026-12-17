@@ -15,6 +15,7 @@
 #include "game.hpp"
 #include "menu.hpp"
 #include "platform.hpp"
+#include "plugins.hpp"
 #include "record.hpp"
 #include "rlgl.h"
 #include "settings.hpp"
@@ -32,6 +33,8 @@ struct Options {
     int ship = -1;  // --ship: fly this ship (0-3), locked or not
     bool daily = false;  // --daily: test runs are Daily Rifts
     std::string record;  // --record OUT.mp4: play and record the trailer
+    std::vector<std::string> pluginDirs;  // --plugins DIR (more than once is fine)
+    bool checkPlugins = false;            // --check-plugins: print the plugin report and exit
 };
 
 static Options parseArgs(int argc, char **argv) {
@@ -50,16 +53,18 @@ static Options parseArgs(int argc, char **argv) {
         } else if (a == "--wave" && more) o.startWave = std::max(1, atoi(argv[++i]));
         else if (a == "--shots" && more) o.shots = argv[++i];
         else if (a == "--seed" && more) o.seed = (unsigned)atoi(argv[++i]);
-        else if (a == "--diff" && more) o.diff = std::max(1, std::min(5, atoi(argv[++i]))) - 1;
+        else if (a == "--diff" && more) o.diff = std::max(1, atoi(argv[++i])) - 1;  // checked against the tiers once plugins are in
         else if (a == "--palette" && more) o.palette = std::max(0, std::min(PAL_COUNT - 1, atoi(argv[++i])));
         else if (a == "--no-flashes") o.flashes = 0;
         else if (a == "--make-icons" && more) o.iconDir = argv[++i];
-        else if (a == "--ship" && more) o.ship = std::max(0, std::min(3, atoi(argv[++i])));
+        else if (a == "--ship" && more) o.ship = std::max(0, atoi(argv[++i]));  // checked against the ship list once plugins are in
+        else if (a == "--plugins" && more) { std::string d = argv[++i]; if (!d.empty() && d.back() != '/') d += '/'; o.pluginDirs.push_back(d); }
+        else if (a == "--check-plugins") o.checkPlugins = true;
         else if (a == "--daily") o.daily = true;
         else if (a == "--record" && more) { o.record = argv[++i]; o.windowed = true; o.width = 1920; o.height = 1080; }
         else if (a == "--help" || a == "-h") {
-            printf("neon_rift [--touch] [--windowed] [--size WxH] [--autotest SECONDS] [--god] [--wave N] [--shots DIR] [--seed N] [--diff 1-5]\n"
-                   "          [--ship 0-3] [--daily] [--bench] [--make-icons DIR] [--record OUT.mp4]\n");
+            printf("neon_rift [--touch] [--windowed] [--size WxH] [--autotest SECONDS] [--god] [--wave N] [--shots DIR] [--seed N] [--diff N]\n"
+                   "          [--ship N] [--daily] [--bench] [--make-icons DIR] [--record OUT.mp4] [--plugins DIR] [--check-plugins]\n");
             exit(0);
         }
     }
@@ -120,6 +125,12 @@ int main(int argc, char **argv) {
     const bool test = opt.autotest > 0;
     const bool desktop = !isAndroid();
     rng.seed(opt.seed ? opt.seed : (test ? 42u : (unsigned)time(nullptr)));
+    if (opt.checkPlugins) {  // no window: check plugin folders and print what loaded and what was skipped
+        std::vector<std::string> dirs = opt.pluginDirs;
+        if (dirs.empty()) dirs.push_back(std::string(GetApplicationDirectory()) + "plugins/");
+        loadPlugins(dirs, "");
+        return printPluginReport() > 0 ? 1 : 0;
+    }
 
     // No MSAA on Android: GPUs without a multisampled EGL config fail to create a surface at all (black screen).
     // The bloom pass already softens edges there.
@@ -141,10 +152,23 @@ int main(int argc, char **argv) {
 
     // storage: test and benchmark-from-the-command-line runs never touch the player's own files
     const std::string suffix = (test || opt.bench || recording) ? "_test" : "";
+    // Plugins load before the settings and the profile, so a saved plugin ship or tier is still valid.
+    // Tests, the benchmark and recordings only see folders named with --plugins, so results stay comparable.
+    {
+        std::vector<std::string> dirs = opt.pluginDirs;
+        bool clean = test || opt.bench || recording;
+        if (!clean) {
+            if (!isAndroid()) dirs.push_back(std::string(GetApplicationDirectory()) + "plugins/");
+            std::string dd = dataDir();
+            if (dd != std::string(GetApplicationDirectory())) dirs.push_back(dd + "plugins/");
+        }
+        loadPlugins(dirs, clean ? "" : dataDir() + "neon_rift_plugins_off.txt");
+    }
     Settings set;
     set.path = dataDir() + "neon_rift_settings" + suffix + ".txt";
     set.load();
-    if (opt.diff >= 0) set.difficulty = opt.diff;
+    set.difficulty = std::clamp(set.difficulty, 0, numDiffs() - 1);
+    if (opt.diff >= 0) set.difficulty = std::min(opt.diff, numDiffs() - 1);
     if (opt.palette >= 0) set.palette = opt.palette;
     if (opt.flashes == 0) set.flashes = false;
     int appliedPalette = -1;

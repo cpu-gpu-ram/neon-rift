@@ -1,0 +1,40 @@
+# Neon Rift example plugin. Copy this folder, rename it, and change anything you like.
+# Full guide: docs/MODDING.md
+
+[plugin]
+name = Prism Pack
+author = Neon Rift
+version = 1.0
+description = An example plugin: two ships and one difficulty tier.
+game_version = 1.4
+
+[ship]
+name = PRISM
+role = Glass cannon
+description = Flies like VECTOR but hits much harder. Fragile: one life fewer.
+base = VECTOR
+color_r = 255
+color_g = 140
+color_b = 230
+shape = 24,0; -10,-16; -4,0; -10,16
+damage = 1.4
+fire_delay = 1.1
+lives = -1
+bar_power = 5
+bar_spread = 3
+bar_speed = 3
+bar_dash = 3
+
+[ship]
+name = DRIFTER
+role = Slippery scout
+description = A quicker WRAITH with a slower dash. Starts with every life.
+base = WRAITH
+color_r = 120
+color_g = 255
+color_b = 170
+shape = 22,0; 4,-8; -14,-12; -8,0; -14,12; 4,8
+speed = 1.12
+dash_cooldown = 1.4
+lives = 1
+unlock = none

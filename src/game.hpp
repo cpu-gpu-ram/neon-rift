@@ -75,8 +75,10 @@ struct DiffInfo {
     float scoreMul;     // all points are multiplied by this
     bool extraLives;    // +1 life pickups and the Extra Life upgrade exist
 };
-constexpr int DIFF_COUNT = 5, DIFF_DEFAULT = 1;
-extern const DiffInfo DIFFS[DIFF_COUNT];
+// The built-in tiers first (BUILTIN_DIFFS of them), then plugin tiers (plugins.cpp).
+constexpr int BUILTIN_DIFFS = 5, DIFF_DEFAULT = 1;
+extern std::vector<DiffInfo> DIFFS;
+inline int numDiffs() { return (int)DIFFS.size(); }
 
 struct Player {
     Vector2 p{VW / 2.f, VH / 2.f}, v{0, 0};

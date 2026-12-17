@@ -13,8 +13,15 @@ struct ShipInfo {
     Vector2 shape[6];   // nose along +x, like SHIP in gfx.hpp
     int unlockMedal;    // -1: open from the start
     int bars[4];        // hangar bars, 1..5: power, spread, speed, dash
+    // Plugin ships (plugins.cpp) fly like one of the four built-in ships, then scale it.
+    int base = -1;      // which built-in ship's guns and dash it uses; -1: itself (built-in ships)
+    float fireMul = 1, dmgMul = 1, speedMul = 1, dashMul = 1;  // fire delay, bullet damage, speed, dash cooldown
+    int lifeAdd = 0;    // lives added to (or taken from) the difficulty's lives
 };
-extern const ShipInfo SHIPS[SH_COUNT];
+// The built-in ships first (SH_COUNT of them), then plugin ships.
+extern std::vector<ShipInfo> SHIPS;
+inline int numShips() { return (int)SHIPS.size(); }
+inline int shipKind(int s) { return s >= 0 && s < numShips() && SHIPS[s].base >= 0 ? SHIPS[s].base : s; }
 
 // ----------------------------------------------------------------- medals ---
 enum MedalId {
@@ -51,7 +58,7 @@ struct Profile {
     void load();
     void save() const;
     bool has(int m) const { return (medals >> m) & 1u; }
-    bool shipOpen(int s) const { return s >= 0 && s < SH_COUNT && (SHIPS[s].unlockMedal < 0 || has(SHIPS[s].unlockMedal)); }
+    bool shipOpen(int s) const { return s >= 0 && s < numShips() && (SHIPS[s].unlockMedal < 0 || has(SHIPS[s].unlockMedal)); }
     const Day *day(int date) const;
     bool recordDay(int date, long long score, int wave);  // true when it beats that day's best
     int medalCount() const;
