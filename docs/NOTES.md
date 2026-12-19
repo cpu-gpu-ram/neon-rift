@@ -60,6 +60,10 @@ The owner said "allow internet for neon-rift" and asked for a global leaderboard
    and the APK link in the README.
 2. Run `android/build.sh`, then make a GitHub release with the APK attached.
 
+**Signing cloud builds with the real key:** run `android/upload-key-to-github.sh` once on the laptop. It stores the key as
+encrypted repo secrets; `android.yml` then signs with it and fails if the key doesn't match older releases, so every
+cloud release updates installed copies. Until then cloud builds use a throwaway key (see `android/sign-release.sh`).
+
 **The real release key is on the owner's laptop** in `~/.config/neon-rift/` and must never be committed. If the key is
 missing, `android/build.sh` silently creates a new one, and an APK signed with that key can't update an installed copy.
 Since 1.5.0 a tag push also builds the APK on GitHub (`android.yml`) with a throwaway key, plus an unsigned copy; run
