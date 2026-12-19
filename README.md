@@ -8,15 +8,23 @@ A twin-stick neon arena shooter, written in C++17 with [raylib](https://www.rayl
 
 ## Download
 
-**Android:** [`android/release/NeonRift-1.4.0.apk`](android/release/NeonRift-1.4.0.apk), also attached to the [latest release](../../releases/latest).
+**Android:** the APK is attached to the [latest release](../../releases/latest). (1.4.0 and older are also in [`android/release/`](android/release/).)
 
 - Android 7.0 or newer, on arm64, armv7 or x86_64.
-- Fully offline: the app requests **no permissions**, so it can't use the network.
+- Works offline. Since 1.5.0 the app's only permission is **internet**, used for the optional world board (below); switch it off on the world board screen and the game never touches the network.
 - To install, send the APK to your phone (with LocalSend, for example), open it, and allow "install unknown apps" when asked.
 
 **Windows:** a zip with `neon_rift.exe` is built by the "Windows build" GitHub Action (Actions tab > Windows build > Run workflow), and is attached to each new release. Unzip it and run `neon_rift.exe`; keep the `assets` folder next to it.
 
 **Linux:** build from source (below).
+
+## World board
+
+The best runs from every player, live. The same board is in the game (title screen → **WORLD**) and on the website.
+
+![Neon Rift world board](https://jqserahvqwrqwwrhyllv.supabase.co/functions/v1/neon-leaderboard?format=svg)
+
+Normal runs from wave 1 are sent when they end (not the Daily Rift, tests or god mode). Your pilot name is picked at random the first time; change it on the world board screen. How the board works and the checks it makes against fake scores: [docs/ONLINE.md](docs/ONLINE.md).
 
 ## Features
 

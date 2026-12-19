@@ -4,6 +4,8 @@
 #include "game.hpp"
 #include "settings.hpp"
 
+extern const char *VERSION;  // "1.5.0", shown on the title and sent with world-board scores
+
 struct UIInput {
     Vector2 pointer{0, 0};      // mouse or finger, in game units
     bool moved = false;         // pointer moved this frame (mouse hover moves the focus)
@@ -35,7 +37,7 @@ struct UI {
     void frame(Rectangle r, Color c, bool hl);
 };
 
-enum Screen { SC_NONE, SC_MAIN, SC_SETTINGS, SC_HISTORY, SC_HELP, SC_BENCH, SC_HANGAR, SC_DAILY };
+enum Screen { SC_NONE, SC_MAIN, SC_SETTINGS, SC_HISTORY, SC_HELP, SC_BENCH, SC_HANGAR, SC_DAILY, SC_WORLD };
 enum MenuAct { MA_NONE, MA_PLAY, MA_QUIT, MA_RESUME, MA_TO_TITLE, MA_RETRY, MA_BENCH_START, MA_SETTINGS_CLOSED, MA_DAILY };
 
 // The benchmark: a fixed, repeatable heavy fight, simulated at exactly 60 steps per second of game time
@@ -61,7 +63,7 @@ struct Menu {
     float idleT = 0;             // seconds on the main menu with no input: the arcade attract loop
     std::vector<Enemy> samples;  // enemies drawn on the help screen
 
-    void go(Screen s) { screen = s; ui.reset(); histPage = 0; }
+    void go(Screen s);
     // Everything reached from the title. canQuit: show a QUIT button.
     MenuAct title(Game &g, Settings &s, const History &h, const BenchLog &bl, Bench &bench, bool canQuit, bool desktop);
     MenuAct pause(Game &g, Settings &s, bool desktop);
@@ -77,6 +79,9 @@ struct Menu {
     MenuAct hangarScreen(Game &g);
     void pluginsTab(Game &g);
     MenuAct dailyScreen(Game &g);
+    MenuAct worldScreen(Game &g, Settings &s, bool desktop);
+    bool editingName = false;    // world board: typing a pilot name (keyboard)
+    std::string nameDraft;
 };
 
 // Lifetime totals over every recorded run.

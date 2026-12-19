@@ -76,6 +76,7 @@ void Game::newGame(int startWave, bool dailyRun) {
     clearWorld();
     parts.clear(); rings.clear();
     daily = dailyRun;
+    startWave0 = startWave;
     diff = daily ? DIFF_DEFAULT : std::max(0, std::min(numDiffs() - 1, wantDiff));
     ship = forceShip >= 0 ? forceShip % numShips() : prof.shipOpen(prof.ship) ? prof.ship : SH_VECTOR;
     if (daily) {  // the normal difficulty, bent by the day's two rules; the same first waves for everyone

@@ -14,6 +14,8 @@ struct Settings {
     int touchSize = 1;                    // 0 small, 1 medium, 2 large
     bool leftHanded = false;              // touch: move stick on the right, aim on the left
     int difficulty = 1;                   // 0..4, see DIFFS in game.hpp
+    bool online = true;                   // send finished runs to the world board and show it (1.5.0)
+    std::string pilot;                    // name on the world board; a random one is made on first start
 
     std::string path;
     void load();

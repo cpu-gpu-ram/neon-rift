@@ -2,7 +2,7 @@
 
 ## Goals
 
-1. **Fully offline.** No network access, no accounts, no ads, no analytics.
+1. **Offline first.** No accounts, no ads, no analytics. The only network use is the optional world board (1.5.0, see `docs/ONLINE.md`), which can be switched off.
 2. **The same game as desktop.** One C++ codebase, with no Java or Kotlin port that could drift out of sync.
 3. **Built for touch.** Twin-stick controls designed for thumbs, not a keyboard overlay.
 4. **Runs on old and cheap phones.** Android 7.0+ (API 24), OpenGL ES 2, arm64, armv7 and x86_64.
@@ -11,7 +11,7 @@
 
 ### 1. Offline
 
-- `AndroidManifest.xml` requests **no permissions**. Without `android.permission.INTERNET`, Android blocks every network socket the app might open, so being offline is enforced by the OS, not just a promise.
+- `AndroidManifest.xml` requests one permission, **INTERNET** (since 1.5.0), used only by `MainActivity.httpRequest` for the world board. With ONLINE: OFF the game makes no requests. Up to 1.4.0 the app had no permissions at all.
 - There's no Java code at all (`android:hasCode="false"`), so no third-party SDKs can be pulled in.
 - Everything the game needs is inside the APK: the code, the font, and sound and music generated at startup. High scores are kept in app-private storage (`internalDataPath`).
 - `allowBackup="false"`, so save data never leaves the phone through cloud backup.

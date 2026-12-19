@@ -40,7 +40,7 @@ jobs:
           for f in src/*.cpp; do
             x86_64-w64-mingw32-g++ -O2 -std=c++17 -Wall -I/tmp/raylib-win -c "$f" -o "build-win/$(basename "$f" .cpp).o"
           done
-          x86_64-w64-mingw32-g++ build-win/*.o -o neon_rift.exe -L/tmp/raylib-win -lraylib -lopengl32 -lgdi32 -lwinmm -static -mwindows
+          x86_64-w64-mingw32-g++ build-win/*.o -o neon_rift.exe -L/tmp/raylib-win -lraylib -lopengl32 -lgdi32 -lwinmm -lwinhttp -static -mwindows
 
       - name: Package
         run: |

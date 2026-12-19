@@ -1,12 +1,14 @@
 #include "menu.hpp"
 #include "plugins.hpp"
+#include "online.hpp"
+#include "platform.hpp"
 
 #include <algorithm>
 #include <ctime>
 
 #include "audio.hpp"
 
-static const char *VERSION = "1.4.0";
+const char *VERSION = "1.5.0";
 
 // Short difficulty names for tight tables.
 static const char *DIFF_SHORT_BUILTIN[BUILTIN_DIFFS] = {"GLOW", "BRIGHT", "ULTRA-NEON", "OVERLOAD", "ULTRA-OVERLOAD"};
@@ -190,6 +192,11 @@ static void statRow(float x, float w, float y, const std::string &k, const std::
     text(v, x + w, y, size, C_WHITE, 2);
 }
 
+void Menu::go(Screen s) {
+    screen = s; ui.reset(); histPage = 0; editingName = false;
+    if (s == SC_WORLD) online::refresh();
+}
+
 // ================================================================ title flow
 MenuAct Menu::title(Game &g, Settings &s, const History &h, const BenchLog &bl, Bench &bench, bool canQuit, bool desktop) {
     switch (screen) {
@@ -204,6 +211,7 @@ MenuAct Menu::title(Game &g, Settings &s, const History &h, const BenchLog &bl, 
         case SC_BENCH: g.dim(0.55f); return benchScreen(g, bl, bench);
         case SC_HANGAR: g.dim(0.6f); return hangarScreen(g);
         case SC_DAILY: g.dim(0.6f); return dailyScreen(g);
+        case SC_WORLD: g.dim(0.6f); return worldScreen(g, s, desktop);
         default: return mainScreen(g, h, canQuit);
     }
 }
@@ -314,6 +322,7 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
     // high scores: each one shows the difficulty it was set on (and the ship)
     panel({rx, 240, pw, 316}, C_PINK);
     text("HIGH SCORES", rx + 24, 258, 22, C_PINK);
+    if (ui.button({rx + pw - 150, 250, 136, 36}, "WORLD  >", C_YELLOW, 18)) go(SC_WORLD);
     if (g.scores.empty()) text("No runs yet", rx + 24, 302, 20, fadeC(C_WHITE, 0.5f));
     for (size_t i = 0; i < g.scores.size(); i++) {
         const Game::HiScore &e = g.scores[i];
@@ -326,7 +335,7 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
         text(SHIPS[e.ship].name, rx + pw - 24, y + 25, 15, fadeC(SHIPS[e.ship].col, 0.8f), 2);
     }
     if (idleT > 2 && fmodf(g.t, 1.f) < 0.6f) text("- PRESS START -", VW / 2.f, VH - 66.f, 22, C_YELLOW, 1);
-    text(std::string("v") + VERSION + "   fully offline", VW / 2.f, VH - 36, 16, fadeC(C_WHITE, 0.35f), 1);
+    text(std::string("v") + VERSION + "   works offline", VW / 2.f, VH - 36, 16, fadeC(C_WHITE, 0.35f), 1);
     crtOverlay(0.6f);
     if (ui.in.back) act = canQuit ? MA_NONE : MA_QUIT;  // Android: Back on the main menu leaves the app
     return act;
@@ -497,6 +506,67 @@ MenuAct Menu::dailyScreen(Game &g) {
     MenuAct act = MA_NONE;
     if (ui.button({VW / 2.f - 300, VH - 92.f, 280, 56}, "START", C_GOLD)) act = MA_DAILY;
     if (ui.button({VW / 2.f + 20, VH - 92.f, 280, 56}, "BACK", C_CYAN) || ui.in.back) go(SC_MAIN);
+    return act;
+}
+
+// ------------------------------------------------------------------ world board (1.5.0)
+MenuAct Menu::worldScreen(Game &, Settings &s, bool) {
+    const bool desktop = !isAndroid();  // a keyboard to type a name on
+    heading("WORLD BOARD", 44);
+    float w = std::min(980.f, VW - 120.f), x0 = VW / 2.f - w / 2;
+    online::Status st = online::boardStatus();
+    std::vector<online::Entry> rows = online::board();
+    const char *stTxt = !s.online ? "Online scores are off" : st == online::ST_LOADING ? "Loading..." : st == online::ST_OFFLINE ? "Offline: couldn't reach the board" : "Top 10, live. Also on the website.";
+    text(stTxt, VW / 2.f, 104, 18, st == online::ST_OFFLINE ? C_ORANGE : fadeC(C_WHITE, 0.6f), 1);
+    panel({x0, 132, w, 412}, C_YELLOW);
+    Color hc = fadeC(C_WHITE, 0.5f);
+    text("#", x0 + 24, 146, 16, hc);
+    text("PILOT", x0 + 64, 146, 16, hc);
+    text("SCORE", x0 + 520, 146, 16, hc, 2);
+    text("WAVE", x0 + 610, 146, 16, hc, 2);
+    text("DIFFICULTY  /  SHIP", x0 + 640, 146, 16, hc);
+    const Color rc[3] = {C_YELLOW, C_CYAN, C_PINK};
+    if (rows.empty() && st == online::ST_OK) text("NO SCORES YET  -  BE THE FIRST", VW / 2.f, 320, 26, C_YELLOW, 1);
+    for (size_t i = 0; i < rows.size() && i < 10; i++) {
+        const online::Entry &e = rows[i];
+        float y = 176 + i * 36.f;
+        bool me = e.name == s.pilot;
+        if (me) DrawRectangleRec({x0 + 8, y - 4, w - 16, 32}, fadeC(C_YELLOW, 0.10f));
+        text(std::to_string(i + 1), x0 + 24, y, 22, i < 3 ? rc[i] : fadeC(C_WHITE, 0.6f));
+        text(e.name, x0 + 64, y, 22, me ? C_YELLOW : C_WHITE);
+        text(withCommas(e.score), x0 + 520, y, 22, C_WHITE, 2);
+        text(std::to_string(e.wave), x0 + 610, y, 22, C_CYAN, 2);
+        text(e.difficulty + "  /  " + e.ship, x0 + 640, y + 3, 16, fadeC(C_WHITE, 0.6f));
+    }
+
+    // your pilot name: typed on a keyboard, or a new random one (phones)
+    float y = 562;
+    if (editingName) {
+        int c;
+        while ((c = GetCharPressed()) != 0)
+            if (nameDraft.size() < 14 && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ')) nameDraft += (char)c;
+        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && !nameDraft.empty()) nameDraft.pop_back();
+        std::string clean = online::cleanName(nameDraft);
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) {
+            if (!clean.empty()) { s.pilot = clean; s.save(); }
+            editingName = false;
+        } else if (IsKeyPressed(KEY_ESCAPE)) editingName = false;
+        text("Type your name: " + nameDraft + (fmodf(ui.t, 1.f) < 0.5f ? "_" : " "), VW / 2.f, y, 26, C_YELLOW, 1);
+        text(clean.empty() ? "3 to 14 letters or numbers" : "Enter to save, Esc to cancel", VW / 2.f, y + 34, 16, fadeC(C_WHITE, 0.55f), 1);
+        return MA_NONE;  // keys go to the name while typing
+    }
+    text("Your pilot name:  " + s.pilot, VW / 2.f, y, 24, C_YELLOW, 1);
+    MenuAct act = MA_NONE;
+    float bw = 210, gap = 14, n = desktop ? 5 : 4, bx = VW / 2.f - (n * bw + (n - 1) * gap) / 2, by = VH - 100.f;
+    auto btn = [&](const std::string &label, Color c) { bool hit = ui.button({bx, by, bw, 54}, label, c, 20); bx += bw + gap; return hit; };
+    if (desktop && btn("TYPE NAME", C_YELLOW)) { editingName = true; nameDraft.clear(); while (GetCharPressed()) {} }
+    if (btn("RANDOM NAME", C_YELLOW)) { s.pilot = online::randomPilotName(); s.save(); }
+    if (btn(s.online ? "ONLINE: ON" : "ONLINE: OFF", s.online ? C_GREEN : C_ORANGE)) {
+        s.online = !s.online; s.save();
+        if (s.online) online::refresh();
+    }
+    if (btn("REFRESH", C_CYAN) && s.online) online::refresh();
+    if (btn("BACK", C_CYAN) || ui.in.back) go(SC_MAIN);
     return act;
 }
 
@@ -908,6 +978,15 @@ MenuAct Menu::over(Game &g) {
         else text("DAILY RIFT " + dateLabel(g.rules.date) + "  -  today's best " + withCommas(d ? d->score : 0), VW / 2.f, 232, 24, C_GOLD, 1);
     } else if (g.rank == 0) text("NEW HIGH SCORE", VW / 2.f, 232, 28, fmodf(g.t * 3, 1.f) < 0.5f ? C_YELLOW : C_GOLD, 1);
     else if (g.rank > 0) text("#" + std::to_string(g.rank + 1) + " on the board", VW / 2.f, 232, 24, C_YELLOW, 1);
+    if (!g.daily && g.startWave0 == 1 && !g.god) {  // the world board: sending, rank, or why not
+        online::Status st = online::submitStatus();
+        std::string w;
+        Color wc = fadeC(C_WHITE, 0.55f);
+        if (st == online::ST_LOADING) w = "Sending to the world board...";
+        else if (st == online::ST_OK && online::lastRank() > 0) { w = "WORLD RANK #" + std::to_string(online::lastRank()); wc = C_CYAN; }
+        else if (st == online::ST_OFFLINE) w = online::lastReason().empty() ? "World board: offline, not sent" : "World board refused: " + online::lastReason();
+        if (!w.empty()) text(w, VW / 2.f, 258, 19, wc, 1);
+    }
     float acc = g.shotsFired ? 100.f * std::min(1.f, g.shotsHit / (float)(g.shotsFired * std::max(1, g.pl.wlevel))) : 0;
     std::pair<std::string, std::string> stats[] = {{"Wave reached", std::to_string(g.wave)},
                                                    {"Kills", withCommas(g.kills)},

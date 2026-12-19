@@ -16,6 +16,15 @@
 #include "menu.hpp"
 #include "platform.hpp"
 #include "plugins.hpp"
+#include "online.hpp"
+
+#if defined(PLATFORM_ANDROID)
+static const char *PLATFORM_NAME = "android";
+#elif defined(_WIN32)
+static const char *PLATFORM_NAME = "windows";
+#else
+static const char *PLATFORM_NAME = "linux";
+#endif
 #include "record.hpp"
 #include "rlgl.h"
 #include "settings.hpp"
@@ -35,6 +44,7 @@ struct Options {
     std::string record;  // --record OUT.mp4: play and record the trailer
     std::vector<std::string> pluginDirs;  // --plugins DIR (more than once is fine)
     bool checkPlugins = false;            // --check-plugins: print the plugin report and exit
+    bool checkOnline = false;             // --check-online: test the score signing code and exit
 };
 
 static Options parseArgs(int argc, char **argv) {
@@ -60,6 +70,7 @@ static Options parseArgs(int argc, char **argv) {
         else if (a == "--ship" && more) o.ship = std::max(0, atoi(argv[++i]));  // checked against the ship list once plugins are in
         else if (a == "--plugins" && more) { std::string d = argv[++i]; if (!d.empty() && d.back() != '/') d += '/'; o.pluginDirs.push_back(d); }
         else if (a == "--check-plugins") o.checkPlugins = true;
+        else if (a == "--check-online") o.checkOnline = true;
         else if (a == "--daily") o.daily = true;
         else if (a == "--record" && more) { o.record = argv[++i]; o.windowed = true; o.width = 1920; o.height = 1080; }
         else if (a == "--help" || a == "-h") {
@@ -125,6 +136,7 @@ int main(int argc, char **argv) {
     const bool test = opt.autotest > 0;
     const bool desktop = !isAndroid();
     rng.seed(opt.seed ? opt.seed : (test ? 42u : (unsigned)time(nullptr)));
+    if (opt.checkOnline) return online::selfTest() ? 0 : 1;
     if (opt.checkPlugins) {  // no window: check plugin folders and print what loaded and what was skipped
         std::vector<std::string> dirs = opt.pluginDirs;
         if (dirs.empty()) dirs.push_back(std::string(GetApplicationDirectory()) + "plugins/");
@@ -167,6 +179,8 @@ int main(int argc, char **argv) {
     Settings set;
     set.path = dataDir() + "neon_rift_settings" + suffix + ".txt";
     set.load();
+    if (!test && online::cleanName(set.pilot).empty()) { set.pilot = online::randomPilotName(); set.save(); }
+    if (!test && set.online) online::refresh();
     set.difficulty = std::clamp(set.difficulty, 0, numDiffs() - 1);
     if (opt.diff >= 0) set.difficulty = std::min(opt.diff, numDiffs() - 1);
     if (opt.palette >= 0) set.palette = opt.palette;
@@ -723,6 +737,10 @@ int main(int argc, char **argv) {
                 g.medal(M_DAILY);
             }
             if (!test) hist.add(runRecord(g, false));
+            // the world board: normal runs from wave 1 only (no Daily Rift, no tests, no god mode)
+            if (!test && set.online && !g.daily && !g.god && g.startWave0 == 1 && g.score > 0)
+                online::submit({set.pilot, g.D().name, SHIPS[g.ship].name, PLATFORM_NAME, VERSION,
+                                g.score, g.wave, (int)g.playTime});
         }
         // the key that opened a menu must not also press something on it
         if (g.state != stateBefore || g.paused != pausedBefore) {

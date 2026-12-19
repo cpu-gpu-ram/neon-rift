@@ -26,6 +26,19 @@ guide and also covers the loader for developers.
 - `--diff` and `--ship` now accept plugin numbers (tiers 6 and up, ships 4 and up).
 - Not checked: the Android build with plugins.
 
+## World board and cloud builds (2026-12-19, 1.5.0)
+
+The owner said "allow internet for neon-rift" and asked for a global leaderboard visible in the game and on the website.
+
+- `src/online.cpp`: submit on run end and fetch the top 10, each on its own thread. Service, table and anti-cheat checks
+  are in `docs/ONLINE.md`; the function's source is `server/neon-leaderboard/index.ts`.
+- Title screen: WORLD button on the high-score panel opens the world board screen (name, online on/off, refresh).
+  Game over shows the world rank.
+- Android: `INTERNET` permission, `MainActivity.httpRequest`. Windows: links `-lwinhttp`.
+- `.github/workflows/android.yml` builds the APK on GitHub (tag push or by hand). It can't use the laptop's key, so it
+  attaches a cloud-signed APK plus an unsigned one; `android/sign-release.sh vX.Y.Z` on the laptop signs the unsigned one
+  with the real key and swaps it into the release.
+
 ## Build and test
 
 - C++17 and raylib. The laptop uses Arch's raylib 6.x. The Android script clones raylib 6.0 itself.
@@ -47,13 +60,15 @@ guide and also covers the loader for developers.
    and the APK link in the README.
 2. Run `android/build.sh`, then make a GitHub release with the APK attached.
 
-**The release must be signed on the owner's laptop.** The signing key is outside the repo in `~/.config/neon-rift/` and must
-never be committed. If the key is missing, `android/build.sh` silently creates a new one. An APK signed with that key
-can't update an installed copy, so never publish an APK built on another machine.
+**The real release key is on the owner's laptop** in `~/.config/neon-rift/` and must never be committed. If the key is
+missing, `android/build.sh` silently creates a new one, and an APK signed with that key can't update an installed copy.
+Since 1.5.0 a tag push also builds the APK on GitHub (`android.yml`) with a throwaway key, plus an unsigned copy; run
+`android/sign-release.sh vX.Y.Z` on the laptop to replace the cloud-signed APK with one signed by the real key.
 
 ## Keep these true
 
-- The app asks for no Android permissions, so it stays offline.
+- The only Android permission is INTERNET, for the optional world board. With ONLINE: OFF the game makes no requests.
+  Everything else must keep working offline.
 - Don't request MSAA on Android: it caused a black screen (bug 6).
 - The phone version must be truly fullscreen, with crisp text.
 - High-score files from before 1.4.0 have two columns and must keep loading.

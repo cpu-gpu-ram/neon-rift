@@ -118,6 +118,7 @@ struct Game {
     float overScreenT = 0;  // time on the game-over screen, so a stray tap can't skip it
     float t = 0, playTime = 0;
     int diff = DIFF_DEFAULT;      // difficulty of the run in progress
+    int startWave0 = 1;           // wave the run started on (--wave skips ahead: such runs stay off the world board)
     int wantDiff = DIFF_DEFAULT;
     int godHits = 0;              // test only: hits god mode absorbed  // difficulty the next run starts with (from Settings)
     const DiffInfo &D() const { return daily ? dailyDiff : DIFFS[diff]; }
