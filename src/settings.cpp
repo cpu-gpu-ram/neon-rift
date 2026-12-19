@@ -29,7 +29,7 @@ void Settings::load() {
         else if (k == "fullscreen") fullscreen = v != 0;
         else if (k == "touch_size") touchSize = in(0, 2);
         else if (k == "left_handed") leftHanded = v != 0;
-        else if (k == "difficulty") difficulty = in(0, 4);
+        else if (k == "difficulty") difficulty = in(0, 15);  // plugin tiers can follow the five built-in ones
     }
 }
 

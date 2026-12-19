@@ -57,7 +57,7 @@ struct Menu {
     UI ui;
     Screen screen = SC_MAIN;    // which menu screen shows while the game is on the title
     Screen pauseSub = SC_NONE;  // settings or help opened from the pause menu
-    int helpTab = 0, histPage = 0, hangarTab = 0;
+    int helpTab = 0, histPage = 0, hangarTab = 0, shipPage = 0, plugSel = 0;
     float idleT = 0;             // seconds on the main menu with no input: the arcade attract loop
     std::vector<Enemy> samples;  // enemies drawn on the help screen
 
@@ -75,6 +75,7 @@ struct Menu {
     MenuAct helpScreen(Game &g);
     MenuAct benchScreen(Game &g, const BenchLog &bl, Bench &bench);
     MenuAct hangarScreen(Game &g);
+    void pluginsTab(Game &g);
     MenuAct dailyScreen(Game &g);
 };
 

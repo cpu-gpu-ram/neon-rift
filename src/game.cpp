@@ -5,7 +5,7 @@
 
 #include "audio.hpp"
 
-const DiffInfo DIFFS[DIFF_COUNT] = {
+std::vector<DiffInfo> DIFFS = {
     {"JUST HERE FOR THE GLOW", "5 lives, slower enemies, fewer of them. Score x0.5", C_GREEN, 5, 3.5f, 0.80f, 0.80f, 0.80f, 0.5f, true},
     {"BURN ME BRIGHT", "The intended game. 3 lives. Score x1", C_CYAN, 3, 2.5f, 1.00f, 1.00f, 1.00f, 1.0f, true},
     {"ULTRA-NEON", "Faster, more aggressive enemies, and more of them. Score x1.5", C_YELLOW, 3, 2.0f, 1.12f, 1.12f, 1.15f, 1.5f, true},
@@ -25,8 +25,8 @@ void Game::loadScores() {
         if (!(ls >> h.score >> h.wave)) continue;
         if (!(ls >> h.diff)) h.diff = DIFF_DEFAULT;
         if (!(ls >> h.ship)) h.ship = 0;
-        h.diff = std::clamp(h.diff, 0, DIFF_COUNT - 1);
-        h.ship = std::clamp(h.ship, 0, SH_COUNT - 1);
+        h.diff = std::clamp(h.diff, 0, numDiffs() - 1);
+        h.ship = std::clamp(h.ship, 0, numShips() - 1);
         scores.push_back(h);
     }
     std::stable_sort(scores.begin(), scores.end(), [](auto &a, auto &b) { return a.score > b.score; });
@@ -76,8 +76,8 @@ void Game::newGame(int startWave, bool dailyRun) {
     clearWorld();
     parts.clear(); rings.clear();
     daily = dailyRun;
-    diff = daily ? DIFF_DEFAULT : std::max(0, std::min(DIFF_COUNT - 1, wantDiff));
-    ship = forceShip >= 0 ? forceShip % SH_COUNT : prof.shipOpen(prof.ship) ? prof.ship : SH_VECTOR;
+    diff = daily ? DIFF_DEFAULT : std::max(0, std::min(numDiffs() - 1, wantDiff));
+    ship = forceShip >= 0 ? forceShip % numShips() : prof.shipOpen(prof.ship) ? prof.ship : SH_VECTOR;
     if (daily) {  // the normal difficulty, bent by the day's two rules; the same first waves for everyone
         rules = dailyRules(todayKey());
         dailyDiff = DIFFS[DIFF_DEFAULT];
@@ -93,11 +93,20 @@ void Game::newGame(int startWave, bool dailyRun) {
     pl.lives = D().lives;
     st = Stats();
     shotDmg = 1;
-    switch (ship) {
+    const int kind = shipKind(ship);
+    switch (kind) {
         case SH_LANCE: shotDmg = 1.3f; st.fireMul = 1.5f; st.pierce = 1; break;  // tuned on bot runs: still the boss killer
         case SH_NOVA: shotDmg = 0.85f; st.speedMul = 0.96f; break;
         case SH_WRAITH: st.dashCD = 0.55f; st.speedMul = 1.06f; pl.lives = std::max(1, pl.lives - 1); break;
         default: break;
+    }
+    {  // a plugin ship scales its base ship (all 1 for the built-in ones)
+        const ShipInfo &si = SHIPS[ship];
+        shotDmg *= si.dmgMul;
+        st.fireMul *= si.fireMul;
+        st.speedMul *= si.speedMul;
+        st.dashCD *= si.dashMul;
+        pl.lives = std::max(1, pl.lives + si.lifeAdd);
     }
     if (daily) {
         if (rules.has(MU_GLASS)) shotDmg *= 2;
@@ -415,11 +424,12 @@ void Game::firePlayer(Vector2 aim) {
         {0}, {-1.5f, 1.5f}, {-3, 0, 3}, {-4.5f, -1.5f, 1.5f, 4.5f}, {-6, -3, 0, 3, 6}};
     static const std::vector<std::vector<float>> NOVA = {  // two more bullets than the others, fanned wide
         {-8, 0, 8}, {-14, -5, 5, 14}, {-20, -10, 0, 10, 20}, {-24, -14.5f, -5, 5, 14.5f, 24}, {-28, -19, -9.5f, 0, 9.5f, 19, 28}};
-    const auto &table = ship == SH_LANCE ? LANCE : ship == SH_NOVA ? NOVA : PAT;
+    const int kind = shipKind(ship);
+    const auto &table = kind == SH_LANCE ? LANCE : kind == SH_NOVA ? NOVA : PAT;
     const auto &angs = table[clampf(pl.wlevel, 1, 5) - 1];
     float base = angOf(aim);
     bool od = overT > 0;
-    float spd = ship == SH_LANCE ? 1150.f : 980.f;
+    float spd = kind == SH_LANCE ? 1150.f : 980.f;
     for (float a : angs) {
         Vector2 d = dirv(base + a * DEG2RAD);
         Bullet b;
@@ -427,7 +437,7 @@ void Game::firePlayer(Vector2 aim) {
         b.v = d * spd + pl.v * 0.25f;
         b.life = 1.0f;
         b.dmg = st.dmg * shotDmg;
-        b.r = ship == SH_LANCE ? 6 : 5;
+        b.r = kind == SH_LANCE ? 6 : 5;
         b.pierce = st.pierce + (od ? 2 : 0);
         b.bounce = st.bounce;
         b.homing = st.homing;
@@ -495,7 +505,7 @@ void Game::updatePlayer(float dt, const Input &in) {
         pl.dashT -= dt;
         ghosts.push_back({pl.p, pl.ang, 0.25f});
         addP(pl.p, V(frand(-60, 60), frand(-60, 60)), SHIPS[ship].col, 0.3f, 2);
-        if (ship == SH_WRAITH)  // the phase blade: hits each enemy it passes through once per dash
+        if (shipKind(ship) == SH_WRAITH)  // the phase blade: hits each enemy it passes through once per dash
             for (auto &e : enemies)  // a split spawns into spawnQ, so this loop stays valid
                 if (!e.dead && e.spawn <= 0 && e.type != E_WELL && e.dashHit != pl.dashN && dist(e.p, pl.p) < e.r + 20) {
                     e.dashHit = pl.dashN;
@@ -973,7 +983,7 @@ void Game::drawMedalToast() {
     int m = medalQ.front();
     float a = clampf(std::min(medalT, 3.6f - medalT) / 0.25f, 0, 1);
     int opens = -1;
-    for (int s = 0; s < SH_COUNT; s++) if (SHIPS[s].unlockMedal == m) opens = s;
+    for (int s = 0; s < numShips(); s++) if (SHIPS[s].unlockMedal == m) opens = s;
     // top left, under the score: the wave and boss banners own the centre
     float w = 400, h = opens >= 0 ? 106 : 80, x = 34 - (1 - a) * 30, y = 146;
     DrawRectangleRec({x, y, w, h}, fadeC({10, 8, 24, 255}, 0.88f * a));

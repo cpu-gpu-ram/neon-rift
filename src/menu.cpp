@@ -1,4 +1,5 @@
 #include "menu.hpp"
+#include "plugins.hpp"
 
 #include <algorithm>
 #include <ctime>
@@ -8,7 +9,9 @@
 static const char *VERSION = "1.4.0";
 
 // Short difficulty names for tight tables.
-static const char *DIFF_SHORT[DIFF_COUNT] = {"GLOW", "BRIGHT", "ULTRA-NEON", "OVERLOAD", "ULTRA-OVERLOAD"};
+static const char *DIFF_SHORT_BUILTIN[BUILTIN_DIFFS] = {"GLOW", "BRIGHT", "ULTRA-NEON", "OVERLOAD", "ULTRA-OVERLOAD"};
+// plugin tiers use their own name
+static const char *diffShort(int d) { return d >= 0 && d < BUILTIN_DIFFS ? DIFF_SHORT_BUILTIN[d] : DIFFS[std::clamp(d, 0, numDiffs() - 1)].name; }
 
 // Arcade cabinet touches for the menus: faint CRT scanlines and a darker rim.
 static void crtOverlay(float strength) {
@@ -319,7 +322,7 @@ MenuAct Menu::mainScreen(Game &g, const History &h, bool canQuit) {
         text(std::to_string(i + 1), rx + 26, y, 22, i == 0 ? C_YELLOW : fadeC(C_WHITE, 0.5f));
         text(withCommas(e.score), rx + 56, y, 22, C_WHITE);
         text("wave " + std::to_string(e.wave), rx + pw - 24, y + 2, 18, fadeC(C_CYAN, 0.8f), 2);
-        text(DIFF_SHORT[e.diff], rx + 56, y + 25, 15, DIFFS[e.diff].col);
+        text(diffShort(e.diff), rx + 56, y + 25, 15, DIFFS[e.diff].col);
         text(SHIPS[e.ship].name, rx + pw - 24, y + 25, 15, fadeC(SHIPS[e.ship].col, 0.8f), 2);
     }
     if (idleT > 2 && fmodf(g.t, 1.f) < 0.6f) text("- PRESS START -", VW / 2.f, VH - 66.f, 22, C_YELLOW, 1);
@@ -349,9 +352,9 @@ static void wrapText(const std::string &s, float x, float y, float size, float m
 // Ships (pick one; locked ones say which medal opens them) and the medal board.
 MenuAct Menu::hangarScreen(Game &g) {
     heading("HANGAR", 30);
-    static const char *tabs[] = {"SHIPS", "MEDALS"};
-    float tw = 220, tx = VW / 2.f - tw - 5;
-    for (int i = 0; i < 2; i++) {
+    static const char *tabs[] = {"SHIPS", "MEDALS", "PLUGINS"};
+    float tw = 220, tx = VW / 2.f - tw * 1.5f - 10;
+    for (int i = 0; i < 3; i++) {
         Rectangle r = {tx + i * (tw + 10), 100, tw, 46};
         if (ui.button(r, tabs[i], i == hangarTab ? C_YELLOW : C_CYAN, 20)) hangarTab = i;
         if (i == hangarTab) DrawRectangleRec({r.x + 10, r.y + r.height - 4, r.width - 20, 3}, C_YELLOW);
@@ -360,10 +363,18 @@ MenuAct Menu::hangarScreen(Game &g) {
         float gap = 16, cw = std::min(290.f, (VW - 80 - gap * 3) / 4.f), ch = 468, y = 160;
         float x0 = VW / 2.f - (cw * 4 + gap * 3) / 2;
         static const char *bars[4] = {"Power", "Spread", "Speed", "Dash"};
-        for (int s = 0; s < SH_COUNT; s++) {
+        // four ships a page; plugin ships add pages
+        const int pages = (numShips() + 3) / 4;
+        shipPage = std::clamp(shipPage, 0, pages - 1);
+        if (pages > 1) {
+            if (ui.button({x0 - 64, y + ch / 2 - 30, 48, 60}, "<", C_CYAN, 28, shipPage > 0)) shipPage--;
+            if (ui.button({x0 + cw * 4 + gap * 3 + 16, y + ch / 2 - 30, 48, 60}, ">", C_CYAN, 28, shipPage < pages - 1)) shipPage++;
+            text("page " + std::to_string(shipPage + 1) + " of " + std::to_string(pages), VW / 2.f, y + ch + 8, 16, fadeC(C_WHITE, 0.6f), 1);
+        }
+        for (int s = shipPage * 4; s < std::min(numShips(), shipPage * 4 + 4); s++) {
             const ShipInfo &si = SHIPS[s];
             bool open = g.prof.shipOpen(s), sel = g.prof.ship == s;
-            float x = x0 + s * (cw + gap);
+            float x = x0 + (s - shipPage * 4) * (cw + gap);
             Color dim = fadeC(C_WHITE, 0.28f);
             panel({x, y, cw, ch}, open ? si.col : C_CYAN);
             if (sel) DrawRectangleLinesEx({x, y, cw, ch}, 2.5f, si.col);
@@ -393,6 +404,8 @@ MenuAct Menu::hangarScreen(Game &g) {
                 ui.button(br, "LOCKED", fadeC(C_WHITE, 0.4f), 20, false);
             }
         }
+    } else if (hangarTab == 2) {
+        pluginsTab(g);
     } else {
         text(std::to_string(g.prof.medalCount()) + " of " + std::to_string(M_COUNT) + " medals", VW / 2.f, 160, 22, C_GOLD, 1);
         float gap = 14, cw = std::min(400.f, (VW - 80 - gap * 2) / 3.f), ch = 72, x0 = VW / 2.f - (cw * 3 + gap * 2) / 2, y0 = 194;
@@ -403,12 +416,47 @@ MenuAct Menu::hangarScreen(Game &g) {
             neonShape(V(x + 34, y + ch / 2), HEX, 6, got ? g.t * 0.8f : 0, 16, got ? C_GOLD : fadeC(C_WHITE, 0.2f), 2);
             text(MEDALS[m].name, x + 62, y + 12, 20, got ? C_WHITE : fadeC(C_WHITE, 0.45f));
             text(MEDALS[m].desc, x + 62, y + 41, 14, fadeC(C_WHITE, got ? 0.65f : 0.38f));
-            for (int s = 0; s < SH_COUNT; s++)
+            for (int s = 0; s < numShips(); s++)
                 if (SHIPS[s].unlockMedal == m) text(SHIPS[s].name, x + cw - 12, y + 13, 15, fadeC(SHIPS[s].col, got ? 1.f : 0.5f), 2);
         }
     }
     if (ui.button({VW / 2.f - 140, VH - 74.f, 280, 52}, "BACK", C_CYAN) || ui.in.back) go(SC_MAIN);
     return MA_NONE;
+}
+
+// ------------------------------------------------------------------ plugins
+// Every plugin folder found: switch it on or off (applies on the next start), see what it added and
+// the first problem the loader found. The format is in docs/MODDING.md.
+void Menu::pluginsTab(Game &g) {
+    (void)g;
+    auto &pl = plugins();
+    float w = std::min(980.f, VW - 120.f), x = VW / 2.f - w / 2, y = 164;
+    if (pl.empty()) {
+        text("No plugins yet.", VW / 2.f, y + 20, 26, C_CYAN, 1);
+        text("Put plugin folders here, then restart the game:", VW / 2.f, y + 70, 20, fadeC(C_WHITE, 0.75f), 1);
+        float ly = y + 104;
+        for (auto &d : pluginDirs()) { text(d, VW / 2.f, ly, 17, C_YELLOW, 1); ly += 26; }
+        text("How to make one: docs/MODDING.md (you can hand it to an AI).", VW / 2.f, ly + 20, 18, fadeC(C_WHITE, 0.6f), 1);
+        return;
+    }
+    plugSel = std::clamp(plugSel, 0, (int)pl.size() - 1);
+    const int show = 5;
+    int first = std::clamp(plugSel - show / 2, 0, std::max(0, (int)pl.size() - show));
+    for (int i = first; i < std::min((int)pl.size(), first + show); i++) {
+        PluginInfo &pi = pl[i];
+        float ry = y + (i - first) * 62;
+        std::string state = !pi.loaded ? "BROKEN" : pi.enabled ? "ON" : "OFF";
+        Color c = !pi.loaded || !pi.errors.empty() ? C_PINK : pi.enabled ? C_GREEN : fadeC(C_WHITE, 0.5f);
+        if (ui.button({x, ry, w - 150, 52}, pi.name + "  v" + pi.version + "   by " + pi.author, i == plugSel ? C_YELLOW : C_CYAN, 20)) plugSel = i;
+        if (ui.button({x + w - 140, ry, 140, 52}, state, c, 20, pi.loaded)) { plugSel = i; setPluginEnabled(pi.id, !pi.enabled); }
+    }
+    const PluginInfo &pi = pl[plugSel];
+    float iy = y + show * 62 + 6;
+    std::string adds = std::to_string(pi.ships) + " ships, " + std::to_string(pi.diffs) + " difficulty tiers.  " + pi.description;
+    wrapText(adds, x, iy, 18, w, fadeC(C_WHITE, 0.85f), 23);
+    std::string note = !pi.errors.empty() ? "Skipped: " + pi.errors[0] : !pi.warnings.empty() ? "Note: " + pi.warnings[0]
+                                                                                                 : "Switching a plugin on or off takes effect the next time you start the game.";
+    wrapText(note, x, iy + 54, 16, w, !pi.errors.empty() ? C_PINK : fadeC(C_WHITE, 0.6f), 21);
 }
 
 // --------------------------------------------------------------- daily rift
@@ -494,7 +542,7 @@ MenuAct Menu::settingsScreen(Game &g, Settings &s, bool desktop) {
     text("DIFFICULTY", dx, y, 20, C_PINK);
     y += 30;
     const DiffInfo &di = DIFFS[s.difficulty];
-    ui.slider({dx, y, cw, h}, "Level", s.difficulty, 0, DIFF_COUNT - 1, std::to_string(s.difficulty + 1) + "/" + std::to_string(DIFF_COUNT));
+    ui.slider({dx, y, cw, h}, "Level", s.difficulty, 0, numDiffs() - 1, std::to_string(s.difficulty + 1) + "/" + std::to_string(numDiffs()));
     y += h + 10;
     text(di.name, dx + 4, y, 24, di.col);
     text(di.desc, dx + 4, y + 32, 17, fadeC(C_WHITE, 0.7f));
@@ -559,8 +607,8 @@ MenuAct Menu::historyScreen(Game &, const History &h) {
         DrawRectangleRec({tx + 12, ry - 5, 4, 34}, r.mode == 1 ? C_GOLD : DIFFS[r.diff].col);  // difficulty strip
         Color c = r.score == best && best > 0 ? C_YELLOW : C_WHITE;
         text(shortDate(r.when), cDate, ry, 19, fadeC(C_WHITE, 0.7f));
-        int rd = std::clamp(r.diff, 0, DIFF_COUNT - 1);
-        text(std::string(r.mode == 1 ? "DAILY" : DIFF_SHORT[rd]) + (r.quit ? " (quit)" : ""), cDate + 132, ry + 3, 14,
+        int rd = std::clamp(r.diff, 0, numDiffs() - 1);
+        text(std::string(r.mode == 1 ? "DAILY" : diffShort(rd)) + (r.quit ? " (quit)" : ""), cDate + 132, ry + 3, 14,
              r.mode == 1 ? C_GOLD : DIFFS[rd].col);
         text(withCommas(r.score), cScore, ry, 19, c, 2);
         text(std::to_string(r.wave), cWave, ry, 19, C_CYAN, 2);
