@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Neon Rift for Android: the game is native code (raylib) in a NativeActivity; a 50-line Java subclass only
-     switches on true fullscreen. It requests no permissions at all, so it cannot reach the network:
-     the game is fully offline by construction. -->
+<!-- Neon Rift for Android: the game is native code (raylib) in a NativeActivity; a small Java subclass switches on
+     true fullscreen and makes the world-board requests. Its only permission is INTERNET (added in 1.5.0, for the
+     optional world board, which can be switched off in the game). Everything else works offline. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.cpugpuram.neonrift"
-    android:versionCode="5"
-    android:versionName="1.4.0">
+    android:versionCode="6"
+    android:versionName="1.5.0">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen.multitouch.distinct" android:required="false" />
 

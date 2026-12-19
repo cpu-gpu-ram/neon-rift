@@ -16,6 +16,7 @@ void Settings::load() {
         size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
         std::string k = line.substr(0, eq);
+        if (k == "pilot") { pilot = line.substr(eq + 1); continue; }
         int v = atoi(line.c_str() + eq + 1);
         auto in = [&](int lo, int hi) { return std::max(lo, std::min(hi, v)); };
         if (k == "master") master = in(0, 10);
@@ -30,6 +31,7 @@ void Settings::load() {
         else if (k == "touch_size") touchSize = in(0, 2);
         else if (k == "left_handed") leftHanded = v != 0;
         else if (k == "difficulty") difficulty = in(0, 15);  // plugin tiers can follow the five built-in ones
+        else if (k == "online") online = v != 0;
     }
 }
 
@@ -38,13 +40,14 @@ void Settings::save() const {
     std::ofstream f(path);
     f << "master=" << master << "\nmusic=" << music << "\nsfx=" << sfx << "\nshake=" << shake << "\nbloom=" << bloom
       << "\nflashes=" << flashes << "\npalette=" << palette << "\nfps=" << showFps << "\nfullscreen=" << fullscreen << "\ntouch_size=" << touchSize
-      << "\nleft_handed=" << leftHanded << "\ndifficulty=" << difficulty << "\n";
+      << "\nleft_handed=" << leftHanded << "\ndifficulty=" << difficulty << "\nonline=" << online << "\npilot=" << pilot << "\n";
 }
 
 void Settings::reset() {
-    std::string p = path;
+    std::string p = path, name = pilot;
     *this = Settings();
     path = p;
+    pilot = name;  // a reset keeps the pilot name
 }
 
 void Settings::applyAudio(bool muted) const {
